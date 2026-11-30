@@ -36,7 +36,7 @@ const T = {
       "Status (Planejado ou Confirmado)", "Veículo", "Observação", "Ordem (vale o maior no mesmo dia)", "Alterado em"] },
   func: { aba: "Funcionários", cols: ["nome", "funcao", "ativo", "login"],
     tit: ["Nome", "Função", "Ativo na agenda (Sim/Não)", "Usuário do Diário de Obra"] },
-  obras: { aba: "Obras", cols: ["id", "nome", "cidade"], tit: ["ID", "Obra", "Cidade/UF"] },
+  obras: { aba: "Obras", chave: "nome", cols: ["id", "nome", "cidade", "segmento", "tanques", "bombas", "sopradores", "agitadores", "dosadoras", "boias", "medidores", "manometros", "gradeamento", "parshall", "filtros"], tit: ["ID", "Obra", "Cidade/UF", "Segmento do cliente", "Nº de tanques", "Bombas", "Sopradores", "Agitadores", "Dosadoras", "Boias/sensores", "Medidores", "Manômetros", "Gradeamento", "Calha Parshall", "Filtros"] },
   veic: { aba: "Veículos", cols: ["nome"], tit: ["Veículo"] },
   espera: { aba: "Obras em espera", cols: ["uid", "obra_id", "obra", "previsao", "prazo", "tipo_inst", "status", "atualizado", "obs", "ordem"],
     tit: ["Código interno", "ID", "Obra", "Previsão de ida", "Prazo estimado", "Tipo de instalação", "Status", "Última atualização", "Observação", "Ordem"] },
@@ -47,6 +47,8 @@ const T = {
 /* ---------- utilidades ---------- */
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ""; }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+const EQUIP_ = ["bombas", "sopradores", "agitadores", "dosadoras", "boias", "medidores", "manometros", "gradeamento", "parshall", "filtros"];
+const num_ = v => { const n = parseInt(v, 10); return n > 0 ? String(Math.min(n, 9999)) : ""; };
 function limpa_(s, max) { return String(s == null ? "" : s).trim().slice(0, max || 2000); }
 function agora_() { return new Date().toISOString(); }
 function hoje_(n) { return Utilities.formatDate(new Date(Date.now() + (n || 0) * 864e5), TZ, "yyyy-MM-dd"); }
@@ -86,7 +88,7 @@ function ler_(t) {
     const o = { _linha: i + 2 };
     def.cols.forEach((c, k) => o[c] = valor_(l[k]));
     return o;
-  }).filter(o => String(o[def.cols[0]]).trim() !== "");
+  }).filter(o => String(o[def.chave || def.cols[0]]).trim() !== "");
 }
 function linha_(t, o) {
   return T[t].cols.map(c => { const x = o[c] == null ? "" : String(o[c]); return /^[=+\-@]/.test(x) ? "'" + x : x; });
@@ -105,6 +107,8 @@ function bloco_(sh, ini, n, cols) {
 // regrava a aba inteira (listas pequenas: funcionários, obras, veículos)
 function reescrever_(t, lista) {
   const def = T[t], sh = aba_(t), n = sh.getLastRow();
+  const cab = sh.getRange(1, 1, 1, def.tit.length);
+  if (cab.getValues()[0].join("|") !== def.tit.join("|")) cab.setValues([def.tit]).setFontWeight("bold").setBackground("#002B49").setFontColor("#FFFFFF").setWrap(true);
   if (n >= 2) sh.getRange(2, 1, n - 1, def.cols.length).clearContent();
   if (lista.length) bloco_(sh, 2, lista.length, def.cols.length).setNumberFormat("@").setValues(lista.map(o => linha_(t, o)));
 }
@@ -117,7 +121,11 @@ function lanc_(o) {
     veiculo: String(o.veiculo || ""), obs: String(o.obs || ""), seq: Number(o.seq) || 0 };
 }
 const funcs_ = () => ler_("func").map(f => ({ nome: String(f.nome), funcao: String(f.funcao || ""), ativo: /^s/i.test(String(f.ativo || "")), login: String(f.login || "").toLowerCase() }));
-const obras_ = () => ler_("obras").map(o => ({ id: String(o.id || ""), nome: String(o.nome), cidade: String(o.cidade || "") }));
+const obras_ = () => ler_("obras").map(o => {
+  const r = { id: String(o.id || ""), nome: String(o.nome), cidade: String(o.cidade || ""), segmento: String(o.segmento || ""), tanques: num_(o.tanques) };
+  EQUIP_.forEach(k => r[k] = num_(o[k]));
+  return r;
+});
 const veics_ = () => ler_("veic").map(v => String(v.nome));
 const lancs_ = () => ler_("lanc").map(lanc_).filter(l => l.func && ehData_(l.ini) && ehData_(l.fim));
 
@@ -225,7 +233,11 @@ function acaoSupervisor_(b) {
       case "lancSalvar": return lancSalvar_(b.lancamentos || []);
       case "lancExcluir": return lancExcluir_(String(b.id || ""));
       case "funcSalvar": return listaSalvar_("func", (b.lista || []).map(f => ({ nome: limpa_(f.nome, 80), funcao: limpa_(f.funcao, 80), ativo: f.ativo ? "Sim" : "Não", login: limpa_(f.login, 60).toLowerCase() })).filter(f => f.nome));
-      case "obrasSalvar": return listaSalvar_("obras", (b.lista || []).map(o => ({ id: limpa_(o.id, 30), nome: limpa_(o.nome, 150), cidade: limpa_(o.cidade, 80) })).filter(o => o.nome));
+      case "obrasSalvar": return listaSalvar_("obras", (b.lista || []).map(o => {
+        const r = { id: limpa_(o.id, 30), nome: limpa_(o.nome, 150), cidade: limpa_(o.cidade, 80), segmento: limpa_(o.segmento, 40), tanques: num_(o.tanques) };
+        EQUIP_.forEach(k => r[k] = num_(o[k]));
+        return r;
+      }).filter(o => o.nome));
       case "veicSalvar": return listaSalvar_("veic", (b.lista || []).map(v => ({ nome: limpa_(v, 80) })).filter(v => v.nome));
       case "pendSalvar": return pendSalvar_(b.tipo === "manut" ? "manut" : "espera", b.item || {});
       case "pendExcluir": return pendExcluir_(b.tipo === "manut" ? "manut" : "espera", String(b.uid || ""));

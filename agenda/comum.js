@@ -87,6 +87,23 @@ function detalhe(nm,d,r){
   modal(nm+" · "+DOWL[dow(d)]+", "+brA(d),corpo,[h("button",{class:"btn primary",type:"button",onclick:fechar},"Fechar")]);
 }
 
+/* ---------- ficha da obra: segmento, tanques e equipamentos ---------- */
+const EQUIP=[["bombas","Bombas"],["sopradores","Sopradores"],["agitadores","Agitadores"],["dosadoras","Dosadoras"],["boias","Boias/sensores"],["medidores","Medidores"],["manometros","Manômetros"],["gradeamento","Gradeamento"],["parshall","Calha Parshall"],["filtros","Filtros"]];
+const SEGMENTOS=[["Indústria","Indústria"],["Imobiliário","Imobiliário (condomínio, loteamento, incorporadora)"],["Outros","Outros (saneamento, público, comercial)"]];
+const num=v=>{const n=parseInt(v,10);return n>0?n:0;};
+const totalEquip=o=>EQUIP.reduce((t,[k])=>t+num(o&&o[k]),0);
+function fichaObra(o){
+  if(!o)return null;
+  const tem=EQUIP.filter(([k])=>num(o[k])),tot=totalEquip(o),tq=num(o.tanques);
+  if(!o.segmento&&!tq&&!tot)return h("div",{class:"ficha vazia"},h("b",{text:"Ficha da obra"}),h("span",{class:"mini",text:"Equipamentos, tanques e segmento ainda não cadastrados (Cadastros > Obras)."}));
+  return h("div",{class:"ficha"},
+    h("div",{class:"ficha-top"},h("b",{text:"Ficha da obra"}),
+      o.segmento?h("span",{class:"seg-pil",text:o.segmento}):null,
+      h("span",{class:"ficha-num"},h("b",{class:"tnum",text:tq}),tq===1?" tanque":" tanques"),
+      h("span",{class:"ficha-num"},h("b",{class:"tnum",text:tot}),tot===1?" equipamento":" equipamentos")),
+    tem.length?h("div",{class:"ficha-eq"},tem.map(([k,l])=>h("span",{},h("b",{class:"tnum",text:num(o[k])}),l))):null);
+}
+
 /* ---------- grade semanal ---------- */
 /* o = {nomes, idx, ini, semanas, destaque, editavel, aoClicar(nome,dia,r), aoMudar(estado), extraBotoes} */
 function grade(o){
@@ -193,5 +210,5 @@ function minha(o){
   return h("div",{},grande,h("div",{class:"sec",text:"Próximas 6 semanas"}),lista);
 }
 
-window.AG={TIPOS,GRUPO,COM_OBRA,DOW,DOWL,hoje,addDias,dow,segunda,br,brA,dif,ehData,h,grp,rotulo,cls,norm,kvs,vazio,indexar,resolver,proximo,modal,fechar,detalhe,grade,ondeEsta,minha};
+window.AG={EQUIP,SEGMENTOS,num,totalEquip,fichaObra,TIPOS,GRUPO,COM_OBRA,DOW,DOWL,hoje,addDias,dow,segunda,br,brA,dif,ehData,h,grp,rotulo,cls,norm,kvs,vazio,indexar,resolver,proximo,modal,fechar,detalhe,grade,ondeEsta,minha};
 })();

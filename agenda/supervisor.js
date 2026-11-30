@@ -2,10 +2,10 @@
    Mesma senha do Painel do Diário de Obra. Lança e edita a programação, cuida dos cadastros e das obras em espera. */
 (function(){
 "use strict";
-const VERSAO="25/11/2026 08:45";
+const VERSAO="30/11/2026 09:00";
 const $=id=>document.getElementById(id);
 const A=window.AG;
-const {h,hoje,addDias,segunda,dow,br,brA,dif,ehData,rotulo,cls,norm,kvs,vazio,indexar,grade,ondeEsta,modal,fechar,TIPOS,COM_OBRA,DOWL}=A;
+const {EQUIP,SEGMENTOS,num,totalEquip,fichaObra,h,hoje,addDias,segunda,dow,br,brA,dif,ehData,rotulo,cls,norm,kvs,vazio,indexar,grade,ondeEsta,modal,fechar,TIPOS,COM_OBRA,DOWL}=A;
 const CENTRAL=window.CENTRAL_AGENDA||{};
 const STATUS_OBRA=["Em espera","Planejado","Agendado","Confirmado","Em andamento","Atrasado","Concluído"];
 let toastT;function toast(m,ms){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,ms||3200);}
@@ -14,7 +14,7 @@ const lsg=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.pars
 const lss=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
 
 let senha="",D=null,idx=new Map();
-const S={clima:lsg("agd-sup-clima",true),tab:"agenda",ini:segunda(hoje()),semanas:lsg("agd-sup-semanas",2),destaque:"",dia:null,F:{func:"",tipo:"",q:"",de:addDias(hoje(),-7),ate:""},obraQ:"",cad:null};
+const S={clima:lsg("agd-sup-clima",true),tab:"agenda",ini:segunda(hoje()),semanas:lsg("agd-sup-semanas",2),destaque:"",dia:null,F:{func:"",tipo:"",q:"",de:addDias(hoje(),-7),ate:""},obraQ:"",obraAberta:null,cad:null};
 
 /* ---------- central ---------- */
 async function post(corpo){
@@ -228,7 +228,10 @@ function formLanc(it,pre){
   const oid=h("input",{type:"text",id:"l-oid",value:v.obraId,inputmode:"numeric"});
   const cid=h("input",{type:"text",id:"l-cid",value:v.cidade,placeholder:"Cidade/UF"});
   obra.addEventListener("change",()=>{const o=D.obras.find(o=>norm(o.nome)===norm(obra.value));if(o){if(o.id)oid.value=o.id;if(o.cidade)cid.value=o.cidade;}});
-  const blocoObra=[h("label",{class:"field full"},"Obra / local",obra),h("label",{class:"field"},"ID da obra",oid),h("label",{class:"field"},"Cidade/UF",cid)];
+  const fichaBox=h("div",{class:"full"});
+  const verFicha=()=>{const o=D.obras.find(o=>norm(o.nome)===norm(obra.value));fichaBox.replaceChildren(...(o?[fichaObra(o)]:[]));};
+  obra.addEventListener("input",verFicha);obra.addEventListener("change",verFicha);verFicha();
+  const blocoObra=[h("label",{class:"field full"},"Obra / local",obra),fichaBox,h("label",{class:"field"},"ID da obra",oid),h("label",{class:"field"},"Cidade/UF",cid)];
   const mostrarObra=()=>blocoObra.forEach(el=>el.hidden=!COM_OBRA.has(tipo.value));
   tipo.addEventListener("change",mostrarObra);
   const st=h("div",{class:"seg",role:"radiogroup","aria-label":"Status"},["Planejado","Confirmado"].map(x=>h("button",{type:"button","aria-pressed":String(x===v.status),onclick:e=>{st.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b===e.currentTarget)));}},x)));
@@ -371,11 +374,25 @@ function tCad(){
   const pO=h("div",{class:"card stack"},h("h3",{text:"Obras ("+C.obras.length+")"}),
     h("div",{class:"row"},h("input",{type:"search",id:"co-q",placeholder:"Buscar por nome, ID ou cidade",value:S.obraQ,style:"flex:1;min-width:200px;width:auto",oninput:e=>{S.obraQ=e.target.value;render();}}),
       h("button",{class:"btn small",type:"button",onclick:()=>{C.obras.unshift({id:"",nome:"",cidade:""});S.obraQ="";marcar("obras");render();setTimeout(()=>{const el=$("co-n0");if(el)el.focus();},30);}},"+ Nova obra")),
-    h("div",{class:"stack",style:"gap:6px"},lista.slice(0,60).map(i=>{const o=C.obras[i];return h("div",{class:"edlinha ob"},
-      h("input",{type:"text",id:"co-i"+i,value:o.id||"",placeholder:"ID","aria-label":"ID",oninput:e=>{o.id=e.target.value;marcar("obras");}}),
-      h("input",{type:"text",id:"co-n"+i,value:o.nome,placeholder:"Nome da obra","aria-label":"Obra",oninput:e=>{o.nome=e.target.value;marcar("obras");}}),
-      h("input",{type:"text",id:"co-c"+i,value:o.cidade||"",placeholder:"Cidade/UF","aria-label":"Cidade",oninput:e=>{o.cidade=e.target.value;marcar("obras");}}),
-      h("button",{class:"iconbtn",type:"button","aria-label":"Remover obra",onclick:()=>{C.obras.splice(i,1);marcar("obras");render();}},"×"));})),
+    h("p",{class:"mini",style:"margin:0",text:"Toque em Ficha para cadastrar o segmento do cliente, o número de tanques e os equipamentos a instalar (difusores não entram na conta). A ficha aparece ao abrir a obra na agenda."}),
+    h("div",{class:"stack",style:"gap:6px"},lista.slice(0,60).map(i=>{const o=C.obras[i],aberto=S.obraAberta===i,tot=totalEquip(o),tq=num(o.tanques);
+      const resumo=[o.segmento,tq?tq+(tq>1?" tanques":" tanque"):"",tot?tot+" equip.":""].filter(Boolean).join(" · ");
+      const linha=h("div",{class:"edlinha ob"},
+        h("input",{type:"text",id:"co-i"+i,value:o.id||"",placeholder:"ID","aria-label":"ID",oninput:e=>{o.id=e.target.value;marcar("obras");}}),
+        h("input",{type:"text",id:"co-n"+i,value:o.nome,placeholder:"Nome da obra","aria-label":"Obra",oninput:e=>{o.nome=e.target.value;marcar("obras");}}),
+        h("input",{type:"text",id:"co-c"+i,value:o.cidade||"",placeholder:"Cidade/UF","aria-label":"Cidade",oninput:e=>{o.cidade=e.target.value;marcar("obras");}}),
+        h("button",{class:"btn small fichabtn"+(resumo?" cheia":""),type:"button","aria-expanded":String(aberto),title:resumo||"Ficha da obra",onclick:()=>{S.obraAberta=aberto?null:i;render();}},(aberto?"▾ ":"▸ ")+(resumo||"Ficha")),
+        h("button",{class:"iconbtn",type:"button","aria-label":"Remover obra",onclick:()=>{C.obras.splice(i,1);S.obraAberta=null;marcar("obras");render();}},"×"));
+      if(!aberto)return linha;
+      const totEl=h("b",{class:"tnum",text:tot});
+      const painel=h("div",{class:"fichaed"},
+        h("div",{class:"fe-lin"},
+          h("label",{class:"field"},"Segmento do cliente",h("select",{id:"co-s"+i,onchange:e=>{o.segmento=e.target.value;marcar("obras");}},h("option",{value:"",text:"Escolha…"}),SEGMENTOS.map(([v,l])=>h("option",{value:v,selected:o.segmento===v,text:l})))),
+          h("label",{class:"field"},"Nº de tanques",h("input",{type:"number",min:"0",inputmode:"numeric",id:"co-t"+i,value:o.tanques||"",oninput:e=>{o.tanques=e.target.value;marcar("obras");}}))),
+        h("div",{class:"label",text:"Equipamentos a instalar (quantidade)"}),
+        h("div",{class:"fe-grid"},EQUIP.map(([k,l])=>h("label",{class:"field"},l,h("input",{type:"number",min:"0",inputmode:"numeric",id:"co-"+k+i,value:o[k]||"",oninput:e=>{o[k]=e.target.value;totEl.textContent=totalEquip(o);marcar("obras");}})))),
+        h("p",{class:"mini",style:"margin:0"},"Total: ",totEl," equipamentos. Difusores não entram na conta."));
+      return h("div",{class:"obraed"},linha,painel);})),
     lista.length>60?h("p",{class:"mini",text:"Mostrando 60 de "+lista.length+". Use a busca."}):null);
   return h("div",{},cab,h("div",{class:"stack"},pF,pV,pO));
 }
