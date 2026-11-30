@@ -16,7 +16,7 @@ const GRUPOS={permanente:"Kit (permanente)",almox:"Almoxarifado",individual:"Ind
 
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("supervisor.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/supervisor\.js\?v=(\d+)/);
-  if(m&&m[1]!=="10"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="11"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 let senha="",D=null;
 const S={tab:"painel",apF:"pendente",ocF:"abertas",uq:"",uKit:"",uOpen:null,arquivos:{},fotosConf:{}};
 
@@ -101,14 +101,14 @@ function kitState(k){
 const unitsOf=kitId=>D.pecas.filter(u=>u.kit===kitId&&u.situacao!=="baixada");
 
 /* ---------- abas ---------- */
-const TABS=[["painel","Painel"],["aprov","Aprovações"],["ocs","Ocorrências"],["matriz","Matriz por kit"],["pecas","Códigos e etiquetas"],["cadastro","Cadastro"],["config","Configurações"]];
+const TABS=[["painel","Painel"],["aprov","Aprovações"],["mov","Movimentação"],["ocs","Ocorrências"],["matriz","Matriz por kit"],["pecas","Códigos e etiquetas"],["cadastro","Cadastro"],["config","Configurações"]];
 $("tabs").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(!b)return;S.tab=b.dataset.tab;render();window.scrollTo(0,0);});
 function render(){
   if(!D)return;
   const pendAp=D.conferencias.filter(c=>c.status==="pendente").length,openOc=D.ocorrencias.filter(o=>o.status!=="resolvida").length;
   $("tabs").innerHTML=TABS.map(([id,l])=>{const n=id==="aprov"?pendAp:id==="ocs"?openOc:0;return `<button role="tab" data-tab="${id}" aria-selected="${S.tab===id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`;}).join("");
   const si=D.senhaInfo,aviso=si&&si.diasRestantes<=si.avisoDias?`<div class="banner">A senha do painel vence em ${si.diasRestantes} dia(s). Troque no Painel do Diário de Obra.</div>`:"";
-  $("main").innerHTML=aviso+({painel:vPainel,aprov:vAprov,ocs:vOcs,matriz:vMatriz,pecas:vPecas,cadastro:vCadastro,config:vConfig})[S.tab]();
+  $("main").innerHTML=aviso+({painel:vPainel,aprov:vAprov,mov:vMov,ocs:vOcs,matriz:vMatriz,pecas:vPecas,cadastro:vCadastro,config:vConfig})[S.tab]();
   (after[S.tab]||(()=>{}))();
 }
 const after={};
@@ -157,6 +157,86 @@ function vAprov(){
   <div class="seg" id="apSeg">${[["pendente","Aguardando"],["aprovada","Aprovadas"],["devolvida","Devolvidas"],["todas","Todas"]].map(([k,l])=>`<button type="button" data-f="${k}" aria-pressed="${f===k}">${l}</button>`).join("")}</div>
   ${list.length?`<div class="list" id="apList">${list.map(c=>recConf(c,true)).join("")}</div>`:`<div class="empty">${f==="pendente"?"Nenhuma conferência aguardando aprovação.":"Nada nesta lista."}</div>`}</div>`;
 }
+/* ---------- movimentação: retiradas, devoluções e conferências periódicas ---------- */
+const TIPOS_MOV={"Retirada do kit":["Retirada","t-ent"],"Devolução do kit":["Devolvido","t-dev"],"Conferência periódica":["Conferência periódica","t-per"]};
+const dataDia=iso=>{const d=new Date(iso),h=new Date();h.setHours(0,0,0,0);const n=Math.round((h-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);
+  return n===0?"Hoje":n===1?"Ontem":d.toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"});};
+const horaDe=iso=>new Date(iso).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+function movFiltradas(semTipo){const m=S.mv;
+  return confsOrd().filter(c=>TIPOS_MOV[c.tipo]&&(!m.per||diasDesde(c.criado_em)<m.per)&&(!m.kit||c.kit===m.kit)&&(!m.tec||c.tecnico===m.tec)&&(semTipo||!m.tipo||c.tipo===m.tipo));}
+// retirada anterior do mesmo kit, para comparar com a devolução
+const retiradaAntes=c=>confsOrd().find(x=>x.kit===c.kit&&x.tipo==="Retirada do kit"&&x.criado_em<c.criado_em);
+function itensConf(c){return Object.entries(c.itens||{}).map(([id,it])=>{const t=toolById(id)||{id,desc:"(ferramenta removida)",item:999};return {t,it,e:esperado(t,it,c.kit)};})
+  .sort((a,b)=>(a.t.item||999)-(b.t.item||999)||a.t.desc.localeCompare(b.t.desc,"pt"));}
+function vMov(){
+  if(!S.mv)S.mv={per:30,kit:"",tec:"",tipo:"",ab:{}};const m=S.mv;
+  const base=movFiltradas(true),lista=movFiltradas(false).slice(0,200),n=t=>base.filter(c=>c.tipo===t).length;
+  const tecs=[...new Set(D.conferencias.map(c=>c.tecnico))].sort((a,b)=>a.localeCompare(b,"pt"));
+  const kitsF=[...new Map(D.conferencias.map(c=>[c.kit,kitById(c.kit)?kitName(c.kit):c.kit_nome])).entries()];
+  const devFalta=base.filter(c=>c.tipo==="Devolução do kit"&&confPend(c).length).length;
+  const agora=kitsAtivos().map(k=>{const cs=confsOrd().filter(c=>c.kit===k.id);return {k,u:cs.find(c=>c.tipo==="Retirada do kit"||c.tipo==="Devolução do kit"),per:cs.find(c=>c.tipo==="Conferência periódica")};});
+  const comTec=agora.filter(a=>a.u&&a.u.tipo==="Retirada do kit").length;
+  let html="",ult="";
+  for(const c of lista){const d=dataDia(c.criado_em);if(d!==ult){html+=`<div class="mv-dia">${esc(d)}</div>`;ult=d;}
+    const [tl,tc]=TIPOS_MOV[c.tipo],[sl,sc]=ST_CONF[c.status]||ST_CONF.pendente,pend=confPend(c).length,ab=m.ab[c.uid];
+    html+=`<div class="rec" data-mv="${esc(c.uid)}"><div class="mv-lin"><span class="mv-hora">${horaDe(c.criado_em)}</span>
+      <div class="row" style="gap:8px"><span class="chip ${tc}">${tl}</span><b>${esc(kitById(c.kit)?kitName(c.kit):c.kit_nome)}</b><span>· ${esc(c.tecnico)}</span></div>
+      <button type="button" class="btn small" data-mvab>${ab?"Fechar":"Ver o que foi"}</button>
+      <div class="mv-l2">${c.local?esc(c.local)+" · ":""}${c.lidas} de ${c.esperadas} etiquetas lidas · ${pend?`<b style="color:var(--bad)">${pend} pendência${pend>1?"s":""}</b>`:"completo"} · ${(c.fotos||[]).length} foto(s) · ${c.assinatura?"assinado":"sem assinatura"} · <span class="chip ${sc}" style="font-size:11px">${sl}</span></div></div>
+      ${ab?movDetalhe(c):""}</div>`;}
+  return `<div class="stack"><div class="row" style="align-items:flex-end"><div style="flex:1;min-width:240px"><h2>Movimentação dos kits</h2><p class="lead" style="margin:0">Tudo o que foi <b>retirado</b>, <b>devolvido</b> e <b>conferido</b> no período, e com quem está cada kit agora.</p></div><button type="button" class="btn" id="mvXls">Baixar Excel da movimentação</button></div>
+  <div class="card stack" style="gap:10px"><div class="mv-filtros">
+    <label class="field">Período<select id="mvPer">${[[7,"Últimos 7 dias"],[30,"Últimos 30 dias"],[90,"Últimos 90 dias"],[0,"Tudo"]].map(([v,l])=>`<option value="${v}" ${m.per===v?"selected":""}>${l}</option>`).join("")}</select></label>
+    <label class="field">Kit<select id="mvKit"><option value="">Todos os kits</option>${kitsF.map(([id,nm])=>`<option value="${esc(id)}" ${m.kit===id?"selected":""}>${esc(nm)}</option>`).join("")}</select></label>
+    <label class="field">Técnico<select id="mvTec"><option value="">Todos os técnicos</option>${tecs.map(t=>`<option ${m.tec===t?"selected":""}>${esc(t)}</option>`).join("")}</select></label></div>
+   <div class="mv-tipos" id="mvTipos">${[["","Todos",base.length],...Object.entries(TIPOS_MOV).map(([t,[l]])=>[t,l,n(t)])].map(([t,l,q])=>`<button type="button" data-tp="${esc(t)}" aria-pressed="${m.tipo===t}">${esc(l)} <span class="q">${q}</span></button>`).join("")}</div></div>
+  <div class="kpis"><div class="kpi"><span class="mini">RETIRADAS</span><b>${n("Retirada do kit")}</b></div><div class="kpi"><span class="mini">DEVOLVIDOS</span><b>${n("Devolução do kit")}</b></div><div class="kpi"><span class="mini">CONFERÊNCIAS PERIÓDICAS</span><b>${n("Conferência periódica")}</b></div><div class="kpi"><span class="mini">KITS COM TÉCNICO AGORA</span><b>${comTec} de ${agora.length}</b></div><div class="kpi ${devFalta?"alert":""}"><span class="mini">DEVOLUÇÕES COM FALTA</span><b>${devFalta}</b></div></div>
+  <h3 style="margin:4px 0 0">Onde está cada kit agora</h3>
+  <div class="grid">${agora.map(({k,u,per})=>{const com=u&&u.tipo==="Retirada do kit",p=u?confPend(u).length:0;
+    return `<div class="card stack" style="gap:6px"><div class="row"><b>${esc(k.nome)}</b><span class="spacer"></span>${u?(com?`<span class="chip t-ent">Com técnico</span>`:`<span class="chip t-dev">Devolvido</span>`):`<span class="chip c-mute">Sem registro</span>`}</div>
+     <div style="font-size:15px;font-weight:700">${u?(com?`Com ${esc(u.tecnico)}`:"No almoxarifado"):"Sem retirada ou devolução registrada"}</div>
+     ${u?`<div class="mini">${com?`Retirado em ${fmtDia(u.criado_em)} (${agoTxt(u.criado_em)})${u.local?" · "+esc(u.local):""}`:`Devolvido em ${fmtDia(u.criado_em)} por ${esc(u.tecnico)} · ${p?`<b style="color:var(--bad)">voltou com ${p} pendência${p>1?"s":""}</b>`:"voltou completo"}`}</div>`:""}
+     <div class="mini">Última conferência periódica: ${per?fmtDia(per.criado_em):"nenhuma"}</div></div>`;}).join("")||`<div class="empty">Nenhum kit ativo.</div>`}</div>
+  <h3 style="margin:8px 0 0">Movimentações</h3>
+  <div id="mvLista" class="stack" style="gap:8px">${html||`<div class="empty">Nenhuma movimentação com esses filtros.</div>`}</div></div>`;
+}
+function movDetalhe(c){
+  const its=itensConf(c),ret=c.tipo==="Devolução do kit"?retiradaAntes(c):null;
+  const verbo={"Retirada do kit":"Retirado","Devolução do kit":"Devolvido","Conferência periódica":"Conferido"}[c.tipo];
+  const estado=it=>it.s==="ok"?"Conforme":`<span class="chip ${it.s==="dan"?"c-warn":it.s==="man"?"c-mute":"c-bad"}">${CONDS[it.s]||it.s}</span>`;
+  const pecasDe=id=>Object.entries(c.pecas||{}).filter(([k])=>(pecaBy(k)||{}).ferramenta===id);
+  const cods=id=>{const ps=pecasDe(id);if(!ps.length)return "";const L={ok:"",falta:" faltando",dan:" danificada",man:" em manutenção"};
+    return `<div class="mini">${ps.map(([k,v])=>`<code class="k"${v!=="ok"?' style="color:var(--bad)"':""}>${esc(k)}</code>${L[v]||""}`).join(" ")}</div>`;};
+  let tab;
+  if(ret){const ri=ret.itens||{};
+    tab=`<b>Comparação com a retirada de ${fmtDate(ret.criado_em)} (${esc(ret.tecnico)})</b>
+    <div class="tablebox"><table><thead><tr><th>Ferramenta</th><th class="num">Saiu</th><th class="num">Voltou</th><th class="num">Diferença</th><th>Estado na volta</th></tr></thead><tbody>
+    ${its.map(({t,it})=>{const s=ri[t.id]?ri[t.id].q:null,dif=s==null?null:it.q-s;
+      return `<tr><td>${esc(t.desc)}${cods(t.id)}</td><td class="num">${s==null?"—":s}</td><td class="num">${it.q}</td><td class="num" style="font-weight:800;color:${dif<0?"var(--bad)":"var(--ok)"}">${dif==null?"—":dif<0?dif:dif>0?"+"+dif:"ok"}</td><td>${estado(it)}</td></tr>`;}).join("")}</tbody></table></div>`;}
+  else tab=`<b>${c.tipo==="Devolução do kit"?"Devolvido (não há retirada anterior registrada para comparar)":verbo+": item por item"}</b>
+    <div class="tablebox"><table><thead><tr><th>Ferramenta</th><th class="num">Esperado</th><th class="num">${verbo}</th><th>Estado</th></tr></thead><tbody>
+    ${its.map(({t,it,e})=>`<tr><td>${esc(t.desc)}${cods(t.id)}</td><td class="num">${e}</td><td class="num">${it.q}</td><td>${estado(it)}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="mv-det">
+   <div class="row" style="gap:6px"><span class="chip c-mute">Técnico: ${esc(c.tecnico)}</span>${c.local?`<span class="chip c-mute">Obra: ${esc(c.local)}</span>`:""}<span class="chip c-mute">${fmtDate(c.criado_em)}</span>${c.alheias&&c.alheias.length?`<span class="chip c-warn">${c.alheias.length} peça(s) de outro kit</span>`:""}</div>
+   ${tab}
+   ${c.obs?`<div class="mini"><b>Obs. do técnico:</b> ${esc(c.obs)}</div>`:""}${c.comentario?`<div class="mini"><b>Supervisor:</b> ${esc(c.comentario)}</div>`:""}
+   <div class="row"><span class="mini">Fotos, assinatura e aprovação ficam na aprovação.</span><span class="spacer"></span><button type="button" class="btn small" data-mvaprov>Abrir na aprovação</button></div></div>`;
+}
+after.mov=()=>{const m=S.mv;
+  $("mvPer").onchange=e=>{m.per=+e.target.value;render();};$("mvKit").onchange=e=>{m.kit=e.target.value;render();};$("mvTec").onchange=e=>{m.tec=e.target.value;render();};
+  $("mvTipos").onclick=e=>{const b=e.target.closest("[data-tp]");if(!b)return;m.tipo=b.dataset.tp;render();};
+  $("mvLista").onclick=e=>{const card=e.target.closest("[data-mv]");if(!card)return;const uid=card.dataset.mv;
+    if(e.target.closest("[data-mvab]")){m.ab[uid]=!m.ab[uid];render();return;}
+    if(e.target.closest("[data-mvaprov]")){S.apF="todas";S.tab="aprov";S.fotosConf[uid]=true;render();const el=document.querySelector(`#apList [data-conf="${CSS.escape(uid)}"]`);if(el){el.scrollIntoView({behavior:"smooth",block:"start"});el.style.boxShadow="0 0 0 3px var(--teal)";}}};
+  $("mvXls").onclick=async()=>{try{await carregarLib("../lib/xlsx.full.min.js","XLSX");const lista=movFiltradas(false);if(!lista.length)return toast("Nada para baixar com esses filtros.");
+    const resumo=lista.map(c=>({"Data":fmtDate(c.criado_em),"Tipo":TIPOS_MOV[c.tipo][0],"Kit":kitById(c.kit)?kitName(c.kit):c.kit_nome,"Técnico":c.tecnico,"Obra / local":c.local,"Etiquetas lidas":c.lidas,"Etiquetas esperadas":c.esperadas,
+      "Pendências":confPend(c).map(({t,it,e})=>`${t.desc} ${it.q}/${e} ${CONDS[it.s]||it.s}`).join("; "),"Fotos":(c.fotos||[]).length,"Situação":(ST_CONF[c.status]||[c.status])[0],"Observações":c.obs}));
+    const itens=[];for(const c of lista)for(const {t,it,e} of itensConf(c))itens.push({"Data":fmtDate(c.criado_em),"Tipo":TIPOS_MOV[c.tipo][0],"Kit":kitById(c.kit)?kitName(c.kit):c.kit_nome,"Técnico":c.tecnico,"Ferramenta":t.desc,"Esperado":e,"Quantidade":it.q,"Estado":CONDS[it.s]||it.s,
+      "Peças":Object.entries(c.pecas||{}).filter(([k])=>(pecaBy(k)||{}).ferramenta===t.id).map(([k,v])=>k+(v==="ok"?"":" ("+(CONDS[v==="falta"?"falta":v]||v)+")")).join(", ")});
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(resumo),"Movimentações");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(itens),"Item por item");
+    baixar(new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})]),`movimentacao-kits-${hoje()}.xlsx`);}catch(e){toast(e.message);}};
+};
+
 /* ---------- fotos (cadastro e conferência) ---------- */
 function encolher(file,lado,qual){return new Promise((ok,no)=>{const img=new Image();img.onload=()=>{const s=Math.min(1,(lado||1280)/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);ok(c.toDataURL("image/jpeg",qual||.8));};img.onerror=no;img.src=URL.createObjectURL(file);});}
 const carregando={};
