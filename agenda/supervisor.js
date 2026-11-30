@@ -2,7 +2,7 @@
    Mesma senha do Painel do Diário de Obra. Lança e edita a programação, cuida dos cadastros e das obras em espera. */
 (function(){
 "use strict";
-const VERSAO="30/11/2026 09:25";
+const VERSAO="30/11/2026 09:40";
 const $=id=>document.getElementById(id);
 const A=window.AG;
 const {EQUIP,SEGMENTOS,num,totalEquip,fichaObra,h,hoje,addDias,segunda,dow,br,brA,dif,ehData,rotulo,cls,norm,kvs,vazio,indexar,grade,ondeEsta,modal,fechar,TIPOS,COM_OBRA,DOWL}=A;
@@ -388,7 +388,18 @@ function tCad(){
   const pV=h("div",{class:"card stack"},h("h3",{text:"Veículos"}),h("div",{class:"chipsv"},C.veics.map((v,i)=>h("span",{},v,h("button",{class:"iconbtn",type:"button","aria-label":"Remover "+v,onclick:()=>{C.veics.splice(i,1);marcar("veics");render();}},"×")))),
     h("div",{class:"row"},h("div",{style:"flex:1;min-width:180px"},novoV),h("button",{class:"btn small",type:"button",onclick:addV},"Adicionar")));
   const q=norm(S.obraQ),lista=C.obras.map((o,i)=>i).filter(i=>!q||norm(C.obras[i].nome).includes(q)||norm(C.obras[i].id).includes(q)||norm(C.obras[i].cidade).includes(q));
-  const pO=h("div",{class:"card stack"},h("h3",{text:"Obras ("+C.obras.length+")"}),
+  /* obras que aparecem na agenda mas não estão no cadastro (sem ficha) */
+  const noCad=new Set(C.obras.map(o=>norm(o.nome))),faltam=new Map();
+  D.lancamentos.filter(l=>COM_OBRA.has(l.tipo)&&l.obra&&l.obra.trim()&&!noCad.has(norm(l.obra))).sort((x,y)=>x.fim<y.fim?1:-1)
+    .forEach(l=>{const k=norm(l.obra);if(!faltam.has(k))faltam.set(k,{nome:l.obra.trim(),id:l.obraId||"",cidade:l.cidade||""});});
+  const incluir=()=>{const ids=new Set(C.obras.map(o=>String(o.id)).filter(Boolean));
+    [...faltam.values()].forEach(f=>{const id=f.id&&!ids.has(String(f.id))?f.id:"";if(id)ids.add(String(id));C.obras.unshift({id,nome:f.nome,cidade:f.cidade});});
+    S.obraQ="";S.obraAberta=null;marcar("obras");render();toast(faltam.size+" obra(s) incluída(s). Confira e toque em Salvar cadastros.");};
+  const aviso=faltam.size?h("div",{class:"alerta",style:"display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center"},
+    h("span",{style:"flex:1;min-width:240px"},h("b",{text:faltam.size+(faltam.size>1?" obras da agenda não estão no cadastro":" obra da agenda não está no cadastro")}),
+      (faltam.size>1?" e por isso não têm ficha: ":" e por isso não tem ficha: ")+[...faltam.values()].slice(0,6).map(f=>f.nome).join(", ")+(faltam.size>6?" e mais "+(faltam.size-6):"")+"."),
+    h("button",{class:"btn primary small",type:"button",onclick:incluir},"Incluir todas no cadastro")):null;
+  const pO=h("div",{class:"card stack"},h("h3",{text:"Obras ("+C.obras.length+")"}),aviso,
     h("div",{class:"row"},h("input",{type:"search",id:"co-q",placeholder:"Buscar por nome, ID ou cidade",value:S.obraQ,style:"flex:1;min-width:200px;width:auto",oninput:e=>{S.obraQ=e.target.value;render();}}),
       h("button",{class:"btn small",type:"button",onclick:()=>{C.obras.unshift({id:"",nome:"",cidade:""});S.obraQ="";marcar("obras");render();setTimeout(()=>{const el=$("co-n0");if(el)el.focus();},30);}},"+ Nova obra")),
     h("p",{class:"mini",style:"margin:0",text:"Toque em Ficha para cadastrar o segmento do cliente, o número de tanques e os equipamentos a instalar (difusores não entram na conta). A ficha aparece ao abrir a obra na agenda."}),
