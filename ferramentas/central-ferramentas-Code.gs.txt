@@ -244,7 +244,7 @@ function salvarConf_(c, u) {
   const fs = ferramentas_();
   const fotos = (Array.isArray(c.fotos) ? c.fotos : []).slice(0, 80).filter(x => x && x.foto).map(x => {
     const f = fs.find(t => t.id === String(x.ferramenta)) || { desc: "" };
-    const codigo = limpa_(x.codigo, 20), motivo = x.motivo === "danificada" ? "danificada" : "exige";
+    const codigo = limpa_(x.codigo, 20), motivo = ["danificada", "digitado"].indexOf(x.motivo) >= 0 ? x.motivo : "exige";
     const arq = salvarArquivo_(x.foto, "image/jpeg", "Conferência " + kit.nome + " " + criado.slice(0, 10) + " " + (codigo || f.desc.slice(0, 30)) + " " + u.nome + ".jpg");
     return { ferramenta: String(x.ferramenta || ""), codigo: codigo, motivo: motivo, arquivo: arq };
   });
