@@ -16,7 +16,7 @@ const GRUPOS={permanente:"Kit (permanente)",almox:"Almoxarifado",individual:"Ind
 
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("supervisor.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/supervisor\.js\?v=(\d+)/);
-  if(m&&m[1]!=="9"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="10"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 let senha="",D=null;
 const S={tab:"painel",apF:"pendente",ocF:"abertas",uq:"",uKit:"",uOpen:null,arquivos:{},fotosConf:{}};
 
@@ -143,7 +143,7 @@ function recConf(c,sup){
   ${c.alheias&&c.alheias.length?`<div class="mini"><span class="chip c-warn">Peças de outro kit</span> ${c.alheias.map(x=>{const u=pecaBy(x);return `${esc(x)} (${esc((toolById(u&&u.ferramenta)||{}).desc||"")}, ${esc(kitName(u&&u.kit))})`;}).join("; ")}</div>`:""}
   ${c.obs?`<div class="mini"><b>Obs.:</b> ${esc(c.obs)}</div>`:""}
   ${sup&&c.fotos&&c.fotos.length?(S.fotosConf[c.uid]?`<div class="stack" style="gap:6px"><b class="mini">📷 Fotos da conferência ao lado da foto de cadastro</b><div class="fotos-conf">${c.fotos.map(f=>{const t=toolById(f.ferramenta),cad=fotoCadastroDe(f.ferramenta,f.codigo);
-      return `<div class="fotopar"><div class="mini"><b>${esc(f.codigo||"")}</b> ${esc(t?t.desc:"")} ${f.motivo==="danificada"?`<span class="chip c-bad">Danificada</span>`:`<span class="chip c-info">Exige foto</span>`}</div>
+      return `<div class="fotopar"><div class="mini"><b>${esc(f.codigo||"")}</b> ${esc(t?t.desc:"")} ${f.motivo==="danificada"?`<span class="chip c-bad">Danificada</span>`:f.motivo==="digitado"?`<span class="chip c-warn">Código digitado</span>`:`<span class="chip c-info">Exige foto</span>`}</div>
       <div class="lado"><figure><div class="ph">${arqImg(f.arquivo,"Foto da conferência")}</div>Na conferência</figure><figure><div class="ph">${cad?arqImg(cad,"Foto de cadastro"):`<span>Sem foto de cadastro</span>`}</div>Cadastro</figure></div></div>`;}).join("")}</div></div>`
     :`<div><button type="button" class="btn small" data-vfotos="${esc(c.uid)}">📷 Ver ${c.fotos.length} foto${c.fotos.length>1?"s":""} da conferência</button></div>`):""}
   ${c.comentario?`<div class="mini"><b>Supervisor:</b> ${esc(c.comentario)} (${fmtDate(c.revisado_em)})</div>`:""}
@@ -196,7 +196,7 @@ function formPatrimonio(toolId){
 // fotos de uma peça (conferências e registros de situação), da mais nova para a mais antiga
 function fotosDaPeca(code){
   const out=[];
-  for(const c of D.conferencias)for(const f of (c.fotos||[]))if(f.codigo===code&&f.arquivo)out.push({arquivo:f.arquivo,em:c.criado_em,origem:`${f.motivo==="danificada"?"Danificada · ":""}${esc(c.tipo)} do ${esc(c.kit_nome)} por ${esc(c.tecnico)}`});
+  for(const c of D.conferencias)for(const f of (c.fotos||[]))if(f.codigo===code&&f.arquivo)out.push({arquivo:f.arquivo,em:c.criado_em,origem:`${f.motivo==="danificada"?"Danificada · ":f.motivo==="digitado"?"Código digitado · ":""}${esc(c.tipo)} do ${esc(c.kit_nome)} por ${esc(c.tecnico)}`});
   for(const x of (D.situacoes||[]))if(x.codigo===code&&x.foto)out.push({arquivo:x.foto,em:x.em,origem:`Supervisor · ${(SIT[x.situacao]||SIT.ativa)[0]}${x.obs?" · "+esc(x.obs):""}`});
   return out.sort((a,b)=>b.em.localeCompare(a.em));
 }

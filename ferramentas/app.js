@@ -6,7 +6,7 @@ const CENTRAL=window.CENTRAL_FERRAMENTAS||{};
 const temCentral=()=>!!(CENTRAL.url&&CENTRAL.chave);
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("index.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/app\.js\?v=(\d+)/);
-  if(m&&m[1]!=="7"){const k="fer-recarregou-app-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="8"){const k="fer-recarregou-app-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 
 const TIPOS_CONF=["Retirada do kit","Devolução do kit","Conferência periódica"];
 const CONDS={ok:"Conforme",dan:"Danificada",man:"Em manutenção",falta:"Faltando"};
@@ -263,13 +263,15 @@ function modelo(d){
     return {t,us,need,got,dan,pend:got.length<need.length||dan};});
   return {rows,req,done,missing:req-done,manPend};
 }
-/* fotos obrigatórias: ferramenta marcada "exige foto" pelo supervisor (cada peça lida) ou peça/ferramenta danificada */
+/* fotos obrigatórias: ferramenta marcada "exige foto" pelo supervisor (cada peça lida), peça/ferramenta danificada
+   ou peça confirmada com o código digitado (sem leitura do QR Code) */
+const digitada=(d,c)=>!!(d.dig&&d.dig[c]);
 function fotosNecessarias(d){
   const out=[];
   for(const t of perm()){
     const us=unitsOf(d.kitId,t.id);
     if(us.length){for(const u of us){const st=d.un[u.codigo];if(!st||u.situacao==="manutencao")continue;
-      if(st==="dan"||t.exigeFoto)out.push({chave:u.codigo,ferramenta:t.id,codigo:u.codigo,motivo:st==="dan"?"danificada":"exige"});}}
+      if(st==="dan"||t.exigeFoto||digitada(d,u.codigo))out.push({chave:u.codigo,ferramenta:t.id,codigo:u.codigo,motivo:st==="dan"?"danificada":digitada(d,u.codigo)?"digitado":"exige"});}}
     else{const it=d.itens[t.id];if(it&&it.q>0&&(it.s==="dan"||t.exigeFoto))out.push({chave:"t:"+t.id,ferramenta:t.id,codigo:"",motivo:it.s==="dan"?"danificada":"exige"});}
   }
   return out;
@@ -278,7 +280,7 @@ const fotosFaltando=d=>fotosNecessarias(d).filter(n=>!(d.fotos||{})[n.chave]);
 function fotoCtl(d,chave,motivo){
   const f=(d.fotos||{})[chave];
   if(f)return `<span class="fotoctl"><img class="fthumb" src="${f}" alt="Foto de ${esc(chave)}" data-ver-foto="${esc(chave)}"><button type="button" class="linkbtn" data-foto="${esc(chave)}">trocar</button></span>`;
-  return `<button type="button" class="btn small fotobtn" data-foto="${esc(chave)}">📷 Foto obrigatória${motivo==="danificada"?" (danificada)":""}</button>`;
+  return `<button type="button" class="btn small fotobtn" data-foto="${esc(chave)}">📷 Foto obrigatória${motivo==="danificada"?" (danificada)":motivo==="digitado"?" (código digitado)":""}</button>`;
 }
 function refFotoBtn(t,u){const id=(u&&u.foto)||(t&&t.foto);return id?`<button type="button" class="linkbtn" data-ref="${esc(id)}" data-reft="${esc((u?u.codigo+" · ":"")+(t?t.desc:""))}">ver foto de cadastro</button>`:"";}
 function vConferir(){
@@ -296,7 +298,7 @@ function vConferir(){
   <div class="field"><span class="label">3. Leitura das etiquetas</span>
   ${temCod?`<div class="card stack">
     <button type="button" class="btn primary big" id="bScan">Ler etiquetas com a câmera</button>
-    <div class="scanbar"><input id="csIn" placeholder="Ou digite o código (ex.: FER-0012)" autocomplete="off" autocapitalize="characters" enterkeyhint="go" aria-label="Código da etiqueta"><button type="button" class="btn" id="csOk">Confirmar</button></div>
+    <div class="scanbar"><input id="csIn" placeholder="Ou digite o código (exige foto da peça)" autocomplete="off" autocapitalize="characters" enterkeyhint="go" aria-label="Código da etiqueta"><button type="button" class="btn" id="csOk">Confirmar</button></div>
     <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="${M.req}" aria-valuenow="${M.done}"><i style="width:${M.req?Math.round(100*M.done/M.req):0}%"></i></div>
     <div class="row mini"><span><b class="tnum">${M.done}</b> de <b class="tnum">${M.req}</b> etiquetas lidas</span>${d.alheias.length?`<span class="chip c-warn">${d.alheias.length} de outro kit</span>`:""}<span class="spacer"></span><label class="check" style="align-items:center"><input type="checkbox" id="fPend" ${S.filterPend?"checked":""}>Só o que falta</label></div>
     ${d.alheias.length?`<div class="mini"><b>Lidas de outro kit:</b> ${d.alheias.map(c=>{const u=unitByCode(c);return `${esc(c)} (${esc((toolById(u&&u.ferramenta)||{}).desc||"")}, ${esc(kitName(u&&u.kit))})`;}).join("; ")} <button type="button" class="linkbtn" id="clrAlh">limpar</button></div>`:""}
@@ -318,8 +320,8 @@ function unitBlock(r,d){
   <div class="units">${us.map(u=>{const st=d.un[u.codigo];
     if(u.situacao==="manutencao")return `<div class="unit off"><code>${u.codigo}</code><span>Em manutenção</span></div>`;
     if(!st)return `<div class="unit wait"><code>${u.codigo}</code><span>Aguardando leitura</span></div>`;
-    const pf=st==="dan"||t.exigeFoto;
-    return `<div class="unit ${st==="dan"?"dan":"ok"}${pf&&!(d.fotos||{})[u.codigo]?" semfoto":""}" data-u="${u.codigo}"><code>${u.codigo}</code>${u.patrimonio?`<span class="mini" title="Nº de patrimônio">Pat. ${esc(u.patrimonio)}</span>`:""}<select data-ucond aria-label="Estado de ${u.codigo}"><option value="ok" ${st==="ok"?"selected":""}>Lida · conforme</option><option value="dan" ${st==="dan"?"selected":""}>Lida · danificada</option></select>${pf?fotoCtl(d,u.codigo,st==="dan"?"danificada":"exige"):""}${u.foto?refFotoBtn(t,u):""}<button type="button" class="linkbtn" data-undo>desfazer</button></div>`;}).join("")}</div></div>`;
+    const pf=st==="dan"||t.exigeFoto||digitada(d,u.codigo);
+    return `<div class="unit ${st==="dan"?"dan":"ok"}${pf&&!(d.fotos||{})[u.codigo]?" semfoto":""}" data-u="${u.codigo}"><code>${u.codigo}</code>${u.patrimonio?`<span class="mini" title="Nº de patrimônio">Pat. ${esc(u.patrimonio)}</span>`:""}<select data-ucond aria-label="Estado de ${u.codigo}"><option value="ok" ${st==="ok"?"selected":""}>Lida · conforme</option><option value="dan" ${st==="dan"?"selected":""}>Lida · danificada</option></select>${pf?fotoCtl(d,u.codigo,st==="dan"?"danificada":digitada(d,u.codigo)?"digitado":"exige"):""}${u.foto?refFotoBtn(t,u):""}<button type="button" class="linkbtn" data-undo>desfazer</button></div>`;}).join("")}</div></div>`;
 }
 function itemRow(t,it){
   const d=S.draft,E=qk(t,d.kitId),p=it.q<E||it.s!=="ok",pf=it.q>0&&(it.s==="dan"||t.exigeFoto);
@@ -348,7 +350,11 @@ function lerCodigo(code){
   d.un[code]="ok";salvarRascunho();
   return {tipo:"ok",msg:`✓ ${code} · ${nome}`};
 }
-function digitado(){const i=$("csIn");const v=i.value.trim();if(!v)return;i.value="";const r=lerCodigo(normCode(v));bip(r.tipo==="ok");render();toast(r.msg);const n=$("csIn");if(n)n.focus({preventScroll:true});}
+// código digitado (etiqueta sem QR Code ou que não lê): a peça passa a exigir foto
+function digitado(){const i=$("csIn");const v=i.value.trim();if(!v)return;i.value="";const c=normCode(v),r=lerCodigo(c);
+  if(r.tipo==="ok"){const d=S.draft;(d.dig||(d.dig={}))[c]=1;salvarRascunho();r.msg+=" · tire a foto da peça (código digitado)";}
+  bip(r.tipo==="ok");render();toast(r.msg,4000);
+  if(r.tipo==="ok"){const b=document.querySelector(`[data-u="${CSS.escape(c)}"] [data-foto]`);if(b)b.scrollIntoView({behavior:"smooth",block:"center"});return;}const n=$("csIn");if(n)n.focus({preventScroll:true});}
 after.conferir=()=>{
   const d=S.draft;if(!d)return;stickyConf();
   document.querySelectorAll("[data-kit]").forEach(b=>b.onclick=()=>{if(b.dataset.kit===d.kitId)return;const keep={local:d.local,tipo:d.tipo};S.draft=Object.assign(novoRascunho(b.dataset.kit),keep);salvarRascunho();render();});
@@ -363,7 +369,7 @@ after.conferir=()=>{
     const fb=e.target.closest("[data-foto]");if(fb){tirarFoto(fb.dataset.foto);return;}
     const vf=e.target.closest("[data-ver-foto]");if(vf){verImagem((d.fotos||{})[vf.dataset.verFoto],"Foto tirada agora · "+vf.dataset.verFoto,vf.dataset.verFoto);return;}
     const rf=e.target.closest("[data-ref]");if(rf){verFotoCadastro(rf.dataset.ref,rf.dataset.reft);return;}
-    const un=e.target.closest("[data-undo]");if(un){const c=un.closest("[data-u]").dataset.u;delete d.un[c];if(d.fotos)delete d.fotos[c];salvarRascunho();render();return;}
+    const un=e.target.closest("[data-undo]");if(un){const c=un.closest("[data-u]").dataset.u;delete d.un[c];if(d.fotos)delete d.fotos[c];if(d.dig)delete d.dig[c];salvarRascunho();render();return;}
     const b=e.target.closest("[data-dq]");if(!b)return;const row=b.closest("[data-id]"),t=toolById(row.dataset.id),it=d.itens[t.id];
     it.q=Math.max(0,Math.min(99,it.q+Number(b.dataset.dq)));if(it.q===0&&it.s==="ok")it.s="falta";if(it.q>0&&it.s==="falta")it.s="ok";row.outerHTML=itemRow(t,it);salvarRascunho();stickyConf();});
   // tirar foto: um campo de arquivo só, que abre a câmera traseira
