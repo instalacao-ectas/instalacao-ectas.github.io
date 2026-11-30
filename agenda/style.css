@@ -350,3 +350,5 @@ table.lista tr.lin:hover td{background:var(--surface-2)}
 .fe-grid{display:grid;grid-template-columns:repeat(5,minmax(110px,1fr));gap:8px 10px}
 .fe-grid .field,.fe-lin .field{font-size:12.5px}
 @media (max-width:700px){.fe-grid{grid-template-columns:repeat(2,1fr)}.fe-lin{grid-template-columns:1fr}}
+.ficha-top .spacer{flex:1}
+.ficha-top .btn{margin-left:auto}

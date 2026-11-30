@@ -2,7 +2,7 @@
    Mesma senha do Painel do Diário de Obra. Lança e edita a programação, cuida dos cadastros e das obras em espera. */
 (function(){
 "use strict";
-const VERSAO="30/11/2026 09:00";
+const VERSAO="30/11/2026 09:25";
 const $=id=>document.getElementById(id);
 const A=window.AG;
 const {EQUIP,SEGMENTOS,num,totalEquip,fichaObra,h,hoje,addDias,segunda,dow,br,brA,dif,ehData,rotulo,cls,norm,kvs,vazio,indexar,grade,ondeEsta,modal,fechar,TIPOS,COM_OBRA,DOWL}=A;
@@ -207,6 +207,16 @@ function exportar(linhas){
   document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
 }
 
+/* abre Cadastros > Obras já na ficha da obra (cria a obra no cadastro se ainda não existir) */
+function abrirFicha(nome,id,cidade){
+  fechar();
+  if(!S.cad)S.cad={funcs:D.funcionarios.map(f=>({...f})),veics:D.veiculos.slice(),obras:D.obras.map(o=>({...o})),sujo:{}};
+  let i=S.cad.obras.findIndex(o=>norm(o.nome)===norm(nome));
+  if(i<0){const usado=id&&S.cad.obras.some(o=>String(o.id)===String(id));S.cad.obras.unshift({id:usado?"":(id||""),nome,cidade:cidade||""});S.cad.sujo.obras=true;i=0;}
+  S.tab="cad";S.obraQ=nome;S.obraAberta=i;render();
+  setTimeout(()=>{const el=document.querySelector(".obraed");if(el){el.scrollIntoView({block:"center"});const s=$("co-s"+i);if(s)s.focus();}},50);
+}
+
 /* ---------- formulário de lançamento ---------- */
 function formLanc(it,pre){
   pre=pre||{};const ed=!!it,t=hoje();
@@ -229,7 +239,14 @@ function formLanc(it,pre){
   const cid=h("input",{type:"text",id:"l-cid",value:v.cidade,placeholder:"Cidade/UF"});
   obra.addEventListener("change",()=>{const o=D.obras.find(o=>norm(o.nome)===norm(obra.value));if(o){if(o.id)oid.value=o.id;if(o.cidade)cid.value=o.cidade;}});
   const fichaBox=h("div",{class:"full"});
-  const verFicha=()=>{const o=D.obras.find(o=>norm(o.nome)===norm(obra.value));fichaBox.replaceChildren(...(o?[fichaObra(o)]:[]));};
+  const verFicha=()=>{
+    const nome=obra.value.trim(),o=nome&&D.obras.find(o=>norm(o.nome)===norm(nome));
+    if(!nome){fichaBox.replaceChildren();return;}
+    const ir=h("button",{class:"btn small",type:"button",onclick:()=>abrirFicha(nome,oid.value,cid.value)},o?"Editar ficha":"Cadastrar ficha desta obra");
+    if(o){const f=fichaObra(o);f.querySelector(".ficha-top").append(h("span",{class:"spacer"}),ir);fichaBox.replaceChildren(f);return;}
+    fichaBox.replaceChildren(h("div",{class:"ficha vazia"},h("div",{class:"ficha-top"},h("b",{text:"Ficha da obra"}),h("span",{class:"spacer"}),ir),
+      h("span",{class:"mini",text:"\u201c"+nome+"\u201d ainda não está em Cadastros > Obras, por isso não tem ficha. Toque no botão para cadastrar a obra e preencher equipamentos, tanques e segmento."})));
+  };
   obra.addEventListener("input",verFicha);obra.addEventListener("change",verFicha);verFicha();
   const blocoObra=[h("label",{class:"field full"},"Obra / local",obra),fichaBox,h("label",{class:"field"},"ID da obra",oid),h("label",{class:"field"},"Cidade/UF",cid)];
   const mostrarObra=()=>blocoObra.forEach(el=>el.hidden=!COM_OBRA.has(tipo.value));
