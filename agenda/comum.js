@@ -95,7 +95,7 @@ const totalEquip=o=>EQUIP.reduce((t,[k])=>t+num(o&&o[k]),0);
 function fichaObra(o){
   if(!o)return null;
   const tem=EQUIP.filter(([k])=>num(o[k])),tot=totalEquip(o),tq=num(o.tanques);
-  if(!o.segmento&&!tq&&!tot)return h("div",{class:"ficha vazia"},h("b",{text:"Ficha da obra"}),h("span",{class:"mini",text:"Equipamentos, tanques e segmento ainda não cadastrados (Cadastros > Obras)."}));
+  if(!o.segmento&&!tq&&!tot)return h("div",{class:"ficha vazia"},h("div",{class:"ficha-top"},h("b",{text:"Ficha da obra"})),h("span",{class:"mini",text:"Equipamentos, tanques e segmento ainda não cadastrados (Cadastros > Obras)."}));
   return h("div",{class:"ficha"},
     h("div",{class:"ficha-top"},h("b",{text:"Ficha da obra"}),
       o.segmento?h("span",{class:"seg-pil",text:o.segmento}):null,

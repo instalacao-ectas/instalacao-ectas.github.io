@@ -2,7 +2,7 @@
    Mesma senha do Painel do Diário de Obra. Lança e edita a programação, cuida dos cadastros e das obras em espera. */
 (function(){
 "use strict";
-const VERSAO="30/11/2026 09:40";
+const VERSAO="30/11/2026 09:35";
 const $=id=>document.getElementById(id);
 const A=window.AG;
 const {EQUIP,SEGMENTOS,num,totalEquip,fichaObra,h,hoje,addDias,segunda,dow,br,brA,dif,ehData,rotulo,cls,norm,kvs,vazio,indexar,grade,ondeEsta,modal,fechar,TIPOS,COM_OBRA,DOWL}=A;
@@ -242,8 +242,8 @@ function formLanc(it,pre){
   const verFicha=()=>{
     const nome=obra.value.trim(),o=nome&&D.obras.find(o=>norm(o.nome)===norm(nome));
     if(!nome){fichaBox.replaceChildren();return;}
-    const ir=h("button",{class:"btn small",type:"button",onclick:()=>abrirFicha(nome,oid.value,cid.value)},o?"Editar ficha":"Cadastrar ficha desta obra");
-    if(o){const f=fichaObra(o);f.querySelector(".ficha-top").append(h("span",{class:"spacer"}),ir);fichaBox.replaceChildren(f);return;}
+    const ir=h("button",{class:"btn small",type:"button",onclick:()=>abrirFicha(nome,oid.value,cid.value)},o?(o.segmento||num(o.tanques)||totalEquip(o)?"Editar ficha":"Preencher ficha"):"Cadastrar ficha desta obra");
+    if(o){const f=fichaObra(o),top=f.querySelector(".ficha-top");if(top)top.append(h("span",{class:"spacer"}),ir);else f.append(ir);fichaBox.replaceChildren(f);return;}
     fichaBox.replaceChildren(h("div",{class:"ficha vazia"},h("div",{class:"ficha-top"},h("b",{text:"Ficha da obra"}),h("span",{class:"spacer"}),ir),
       h("span",{class:"mini",text:"\u201c"+nome+"\u201d ainda não está em Cadastros > Obras, por isso não tem ficha. Toque no botão para cadastrar a obra e preencher equipamentos, tanques e segmento."})));
   };
