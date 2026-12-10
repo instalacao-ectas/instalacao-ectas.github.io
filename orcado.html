@@ -100,6 +100,12 @@ thead th{position:sticky;top:0;background:var(--surface);z-index:1}
 .la-etapas{display:flex;flex-wrap:wrap;gap:4px 8px}.la-etapas i{font-style:normal;font-size:.72rem;color:var(--muted)}.la-etapas i.ok{color:var(--ok);font-weight:700}
 .la-acao{align-self:flex-end;color:var(--accent)!important;font-weight:700}
 .salvo{margin:0 0 6px;font-size:.78rem;text-align:right;min-height:1em}.salvo.ok{color:var(--ok)}.salvo.pend{color:var(--atn)}
+.jb{display:grid;grid-template-columns:minmax(150px,230px) minmax(0,1fr) 250px;gap:10px;align-items:center;padding:6px 8px;border-radius:8px;cursor:pointer;border:0;background:none;font:inherit;color:inherit;width:100%;text-align:left}
+.jb:hover,.jb.on{background:var(--chip)}.jb .nm{font-size:.82rem;font-weight:700}.jb .nm small{display:block;font-weight:400;color:var(--muted);font-size:.72rem}
+.jb .tr{height:14px;background:var(--line);border-radius:7px;overflow:hidden}.jb .tr i{display:block;height:100%;border-radius:7px}
+.jb .vl{font-size:.8rem;font-variant-numeric:tabular-nums;text-align:right}.jb .vl small{color:var(--muted)}
+@media(max-width:700px){.jb{grid-template-columns:1fr 110px}.jb .tr{grid-column:1/-1;order:3}}
+.just-res{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.8rem;margin-top:8px}.just-res span{background:var(--chip);border-radius:8px;padding:4px 10px}
 .media-geral{margin:0;font-size:.85rem;background:var(--ok-soft);border-radius:8px;padding:8px 12px}
 .g-form{display:flex;flex-direction:column;gap:10px;border:1px solid var(--accent);border-radius:10px;padding:12px;margin:10px 0;background:var(--surface)}
 .g-form .campos{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
@@ -192,6 +198,13 @@ thead th{position:sticky;top:0;background:var(--surface);z-index:1}
           <div class="tabela"><table><tbody id="r-tipos"></tbody></table></div>
         </section>
       </div>
+      <section class="card">
+        <h2>Notas de campo por justificativa</h2>
+        <p class="dica" id="j-dica"></p>
+        <div class="kpis" id="j-kpis" style="margin-bottom:10px"></div>
+        <div id="j-barras"></div>
+        <div id="j-det" hidden style="margin-top:12px"></div>
+      </section>
       <section class="card">
         <div class="topo"><h2 id="r-tit">Cenário das obras no período</h2>
           <label style="flex-direction:row;align-items:center;gap:8px">Ordenar<select id="r-ord" style="width:auto"><option value="real">Maior realizado</option><option value="estouro">Maior estouro</option><option value="data">Mais recentes</option><option value="obra">Obra (A a Z)</option></select></label></div>
@@ -362,6 +375,6 @@ thead th{position:sticky;top:0;background:var(--surface);z-index:1}
 <script src="config.js?v=8"></script>
 <script src="agenda/config.js?v=3"></script>
 <script src="orcado/config.js?v=2"></script>
-<script src="orcado/orcado.js?v=15" defer></script>
+<script src="orcado/orcado.js?v=17" defer></script>
 </body>
 </html>

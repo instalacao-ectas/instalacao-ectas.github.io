@@ -57,6 +57,14 @@ async function excluirNota(id){
   await chamar("notaExcluir",{visita:atual.id,nota:id});
 }
 
+const JUST=[["PRO","Projeto","erro de projeto"],["EXV","Extravio","perda de material no transporte/obra"],["EXP","Expedição","material em lista, não enviado"],["AJU","Ajuste","ajuste em campo"],
+  ["DAN","Danificado","item danificado"],["ESP","Especificação","divergência de projeto com material comprado"],["MAN","Manutenção","material para realizar manutenção"],["OUT","Outros","especificar na observação"]];
+const justNome=c=>{const j=JUST.find(x=>x[0]===c);return j?`${j[0]} · ${j[1]}`:"";};
+$("n-just").insertAdjacentHTML("beforeend",JUST.map(j=>`<option value="${j[0]}">${j[0]} · ${j[1]}: ${j[2]}</option>`).join(""));
+function ajustaJust(){const c=$("n-just").value,j=JUST.find(x=>x[0]===c),out=c==="OUT";
+  $("n-just-dica").textContent=j?`${j[1]}: ${j[2]}.`:"";$("l-obs").firstChild.textContent=out?"Observação * (explique o motivo)":"Observação";$("n-obs").required=out;
+  $("n-obs").placeholder=out?"Obrigatório para Outros: explique o motivo da compra":"Detalhe, se precisar";}
+$("n-just").addEventListener("change",ajustaJust);
 /* ---------- telas ---------- */
 function mostra(v){["v-entrar","v-lista","v-visita","v-nota"].forEach(x=>$(x).hidden=x!==v);$("b-sair").hidden=v==="v-entrar";window.scrollTo(0,0);}
 const somaNotas=v=>(v.notas||[]).filter(n=>!n.recusada).reduce((a,n)=>a+(n.valor||0),0);
@@ -86,7 +94,7 @@ function abrirVisita(id){
   $("b-concluir").hidden=!aberta;$("dica-concluir").hidden=!aberta;delete $("b-concluir").dataset.c;$("b-concluir").textContent="✅ Concluir envio das notas";
   $("b-foto").hidden=!aberta;document.querySelector('label[for="in-galeria"]').hidden=!aberta;
   const N=$("notas");const ns=(atual.notas||[]).slice().reverse();
-  N.innerHTML=ns.length?ns.map(n=>`<div class="nota"><img src="${esc(n.mini||n.foto||"")}" alt="Nota"><div class="d">${esc(n.desc)}<small>${fmt(n.data)}${n.loja?" · "+esc(n.loja):""}</small>${n.digitado?'<span class="pill p-atn">valor digitado</span> ':""}${n.recusada?'<span class="pill p-ruim">recusada pelo supervisor</span>':""}</div><div class="v">${brl(n.valor)}${aberta&&!n.recusada?`<br><button type="button" class="linkbtn" data-del="${esc(n.id)}" style="font-size:.74rem">excluir</button>`:""}</div></div>`).join(""):`<p class="status" style="margin:0">Nenhuma nota ainda. Toque em "Fotografar nota fiscal".</p>`;
+  N.innerHTML=ns.length?ns.map(n=>`<div class="nota"><img src="${esc(n.mini||n.foto||"")}" alt="Nota"><div class="d">${esc(n.desc)}<small>${fmt(n.data)}${n.loja?" · "+esc(n.loja):""}</small>${n.just?`<span class="pill p-neu">${esc(justNome(n.just))}</span> `:""}${n.obs?`<small>${esc(n.obs)}</small>`:""}${n.digitado?'<span class="pill p-atn">valor digitado</span> ':""}${n.recusada?'<span class="pill p-ruim">recusada pelo supervisor</span>':""}</div><div class="v">${brl(n.valor)}${aberta&&!n.recusada?`<br><button type="button" class="linkbtn" data-del="${esc(n.id)}" style="font-size:.74rem">excluir</button>`:""}</div></div>`).join(""):`<p class="status" style="margin:0">Nenhuma nota ainda. Toque em "Fotografar nota fiscal".</p>`;
   N.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{if(b.dataset.c){try{await excluirNota(b.dataset.del);await carregar();abrirVisita(atual.id);toast("Nota excluída");}catch(e){toast(e.message);}}else{b.dataset.c=1;b.textContent="toque de novo";setTimeout(()=>{b.textContent="excluir";delete b.dataset.c;},3000);}});
   mostra("v-visita");
 }
@@ -178,7 +186,7 @@ function extrairNota(texto){
   const topo=linhas.slice(0,iC>0?iC:6).slice(-5);
   const nota_=l=>{const p=l.split(/\s+/).filter(w=>/^[A-Za-zÀ-ú&.]{2,}$/.test(w));const letras=(l.match(/[A-Za-zÀ-ú]/g)||[]).length;
     const r=letras/Math.max(1,l.replace(/\s/g,"").length);return (r>.8?1:0)*(p.filter(w=>w.length>=3).length+(/LTDA|EIRELI|\bME\b|S\/?A\b|COMERCIO|COM\.|MATERIA|FERRAG|POSTO|AUTO|RESTAURANTE|HOTEL|MERCADO|SUPERMERCADO|FARMACIA|LOJA/i.test(l)?3:0));};
-  const melhor=topo.filter(l=>!/CUPOM|DOCUMENTO|NFC|NOTA FISCAL|EXTRATO|CPF|IE[: ]|ENDERE|RUA|AV\.|AVENIDA|TEL|FONE|SAT/i.test(l)).map(l=>[nota_(l),l]).sort((a,b)=>b[0]-a[0])[0];
+  const melhor=topo.filter(l=>!/CUPOM|DOCUMENTO|NFC|NOTA FISCAL|EXTRATO|CPF|RECEBI|IMPORT|REFERENTE|IE[: ]|ENDERE|RUA|AV\.|AVENIDA|TEL|FONE|SAT/i.test(l)).map(l=>[nota_(l),l]).sort((a,b)=>b[0]-a[0])[0];
   const loja=melhor&&melhor[0]>=2?melhor[1].replace(/[^\wÀ-ú .&/-]/g,"").trim().slice(0,60):"";
   return {valor,como,conf,data,cnpj,loja,letras:(texto.match(/[A-Za-z]/g)||[]).length};
 }
@@ -205,7 +213,7 @@ async function receberFoto(file){
     const vi=$("n-valor");vi.readOnly=!!valorLido;vi.classList.toggle("travado",!!valorLido);vi.value=valorLido?valorTxt(valorLido):sugerido?valorTxt(sugerido):"";
     vi.placeholder=valorLido?"":"0,00";
     $("l-valor").firstChild.textContent=valorLido?"Valor lido da nota [R$]":sugerido?"Valor total da nota [R$] (confira)":"Valor total da nota [R$] (digite)";
-    $("n-data").value=r.data||hoje();$("n-cnpj").value=r.cnpj;$("n-loja").value=valorLido||sugerido?r.loja:"";$("n-desc").value="";
+    $("n-data").value=r.data||hoje();$("n-cnpj").value=r.cnpj;$("n-loja").value=valorLido||sugerido?r.loja:"";$("n-desc").value="";$("n-just").value="";$("n-obs").value="";ajustaJust();
     const a=$("n-achado");
     if(valorLido){a.className="achado ok";a.textContent=`Valor lido: ${brl(valorLido)}. Confira com a nota. Se não estiver certo, toque em "Tirar outra foto".`;}
     else if(sugerido){a.className="achado atn";a.textContent=`Não achei a linha do total com certeza. Sugeri ${brl(sugerido)}: confira com a nota e corrija se precisar. A foto fica registrada como comprovante.`;}
@@ -220,8 +228,11 @@ $("n-form").addEventListener("submit",async e=>{
   const valor=valorLido||valorNum($("n-valor").value),desc=$("n-desc").value.trim();
   if(!(valor>0)){$("n-msg").textContent="Informe o valor da nota.";$("n-msg").className="msg err";return;}
   if(!desc){$("n-msg").textContent="Diga o que foi comprado.";$("n-msg").className="msg err";return;}
+  const just=$("n-just").value,obs=$("n-obs").value.trim();
+  if(!just){$("n-msg").textContent="Selecione a justificativa da compra.";$("n-msg").className="msg err";$("n-just").focus();return;}
+  if(just==="OUT"&&!obs){$("n-msg").textContent="Para Outros, explique o motivo na observação.";$("n-msg").className="msg err";$("n-obs").focus();return;}
   const n={id:"N"+Date.now().toString(36),valor,desc,data:$("n-data").value||hoje(),cnpj:$("n-cnpj").value.trim(),loja:$("n-loja").value.trim(),
-    foto:notaFoto,mini:notaMini,digitado:!valorLido,tecnico:eu.nome,login:eu.login,enviadaEm:new Date().toISOString(),leitura:$("n-texto").textContent.slice(0,1500)};
+    just,obs,foto:notaFoto,mini:notaMini,digitado:!valorLido,tecnico:eu.nome,login:eu.login,enviadaEm:new Date().toISOString(),leitura:$("n-texto").textContent.slice(0,1500)};
   $("b-confirmar").disabled=true;$("n-msg").textContent="Enviando…";$("n-msg").className="msg";
   try{await salvarNota(n);await carregar();abrirVisita(atual.id);toast(`Nota de ${brl(valor)} enviada para a obra.`);}
   catch(err){$("n-msg").textContent=err.message||"Não consegui enviar. Tente de novo.";$("n-msg").className="msg err";}

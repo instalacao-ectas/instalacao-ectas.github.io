@@ -111,6 +111,9 @@ details.txt-ocr pre{white-space:pre-wrap;font-size:.72rem;max-height:160px;overf
       </div>
       <label>Estabelecimento<input id="n-loja"></label>
       <label>O que foi comprado *<input id="n-desc" placeholder="Ex.: 2x broca 8mm, fita isolante" required></label>
+      <label>Justificativa *<select id="n-just" required><option value="">Selecione o motivo da compra…</option></select></label>
+      <p class="status" id="n-just-dica" style="margin:-4px 0 0;font-size:.8rem"></p>
+      <label id="l-obs">Observação<textarea id="n-obs" rows="2" maxlength="300" placeholder="Detalhe, se precisar"></textarea></label>
       <details class="txt-ocr"><summary>Ver o texto lido da nota</summary><pre id="n-texto"></pre></details>
       <button type="submit" class="btn pri" id="b-confirmar">Confirmar e enviar</button>
       <label class="btn sec" for="in-foto" style="text-align:center">Tirar outra foto</label>
@@ -124,6 +127,6 @@ details.txt-ocr pre{white-space:pre-wrap;font-size:.72rem;max-height:160px;overf
 <script src="../config.js?v=8"></script>
 <script src="config.js?v=2"></script>
 <script src="lib/tesseract.min.js"></script>
-<script src="campo.js?v=5" defer></script>
+<script src="campo.js?v=6" defer></script>
 </body>
 </html>

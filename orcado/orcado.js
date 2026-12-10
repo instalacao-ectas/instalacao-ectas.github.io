@@ -171,6 +171,7 @@ function renderResumo(){
   opcoes($("r-obra"),obs.map(([i,n])=>[i,`${i} - ${n}`]),"Todas as obras");
   const ano=$("r-ano").value,mes=$("r-mes-f").value,tp=$("r-tipo").value,ob=$("r-obra").value;
   const L=todas().filter(v=>!ANDAMENTO(v)&&noPeriodo(v,ano,mes)&&(!tp||v.tipo===tp)&&(!ob||v.idObra===ob)).map(v=>({v,c:calc(v)}));
+  renderJust(todas().filter(v=>noPeriodo(v,ano,mes)&&(!tp||v.tipo===tp)&&(!ob||v.idObra===ob)));
   const comp=L.filter(x=>x.c.sit==="estouro"||x.c.sit==="dentro");
   const O=comp.reduce((a,x)=>a+x.c.orc.total,0),R=comp.reduce((a,x)=>a+x.c.real.total,0);
   const nao=L.filter(x=>x.c.sit==="nao"),est=comp.filter(x=>x.c.sit==="estouro").length;
@@ -319,9 +320,39 @@ function abrirObra(chave,ano,tp,mes){
   if($("m-filtra"))$("m-filtra").onclick=()=>{fechar();$("r-obra").value=id;renderResumo();$("r-kpis").scrollIntoView({behavior:"smooth"});};
 }
 const nf=n=>Number(n||0).toLocaleString("pt-BR",{maximumFractionDigits:2});
+const JUST=[["PRO","Projeto","erro de projeto"],["EXV","Extravio","perda de material no transporte/obra"],["EXP","Expedição","material em lista, não enviado"],["AJU","Ajuste","ajuste em campo"],
+  ["DAN","Danificado","item danificado"],["ESP","Especificação","divergência de projeto com material comprado"],["MAN","Manutenção","material para realizar manutenção"],["OUT","Outros","especificar na observação"]];
+const justNome=c=>{const j=JUST.find(x=>x[0]===c);return j?`${j[0]} · ${j[1]}`:"";};
+/* resumo das notas de campo por justificativa (inclui visitas em andamento) */
+const COR_J={PRO:"#0073A8",EXV:"#C0392B",EXP:"#E67E22",AJU:"#16A085",DAN:"#8E44AD",ESP:"#D4AC0D",MAN:"#2C3E50",OUT:"#7F8C8D","—":"#BDC3C7"};
+let jSel="";
+function renderJust(vis){
+  const N=vis.flatMap(v=>notasAtivas(v).map(n=>({...n,_v:v})));
+  const tot=N.reduce((a,n)=>a+(n.valor||0),0),G={};
+  N.forEach(n=>{const k=n.just||"—";(G[k]=G[k]||{v:0,q:0,obras:new Set(),notas:[]});G[k].v+=n.valor||0;G[k].q++;G[k].obras.add(n._v.idObra);G[k].notas.push(n);});
+  const ord=Object.entries(G).sort((a,b)=>b[1].v-a[1].v),max=ord.length?ord[0][1].v:0;
+  const sem=G["—"]?G["—"].v:0,evit=["PRO","EXV","EXP","DAN","ESP"].reduce((a,k)=>a+(G[k]?G[k].v:0),0);
+  $("j-dica").textContent=N.length?"Notas fiscais aceitas que os técnicos enviaram pelo celular, no período e filtros acima (inclui visitas ainda em andamento). Clique numa barra para ver as notas.":"";
+  $("j-kpis").innerHTML=N.length?[["Notas aceitas",String(N.length),`${new Set(N.map(n=>n._v.id)).size} visita(s)`,""],["Valor total",brl(tot),"gastos adicionais de campo",""],
+    ["Evitáveis",brl(evit),`${tot?pct(evit/tot*100).replace("+",""):"0%"} · projeto, extravio, expedição, danificado e especificação`,evit?"ruim":""],
+    ["Sem justificativa",brl(sem),sem?"notas enviadas antes do campo existir":"todas justificadas",""]].map(([a,b,c,cl])=>`<div class="kpi ${cl}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join(""):"";
+  $("j-barras").innerHTML=N.length?ord.map(([k,g])=>{const j=JUST.find(x=>x[0]===k);
+    return `<button type="button" class="jb ${jSel===k?"on":""}" data-j="${esc(k)}"><span class="nm">${esc(j?`${j[0]} · ${j[1]}`:"Sem justificativa")}<small>${esc(j?j[2]:"enviadas antes do campo")}</small></span>
+      <span class="tr"><i style="width:${max?Math.max(2,g.v/max*100):0}%;background:${COR_J[k]||"#999"}"></i></span>
+      <span class="vl"><b>${brl(g.v)}</b> <small>${tot?Math.round(g.v/tot*100):0}% · ${plural(g.q,"nota","notas")} · ${plural(g.obras.size,"obra","obras")}</small></span></button>`;}).join("")
+    :`<p class="status" style="margin:0">Nenhuma nota de campo no período.</p>`;
+  $("j-barras").querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>{jSel=jSel===b.dataset.j?"":b.dataset.j;renderJust(vis);});
+  const g=G[jSel];$("j-det").hidden=!g;
+  if(g){const j=JUST.find(x=>x[0]===jSel);
+    $("j-det").innerHTML=`<b style="font-size:.85rem">${esc(j?`${j[0]} · ${j[1]}`:"Sem justificativa")}: ${plural(g.q,"nota","notas")}, ${brl(g.v)}</b>
+    <div class="tabela" style="max-height:360px;overflow-y:auto;margin-top:6px"><table><thead><tr><th>Data</th><th>Obra</th><th>Técnico</th><th>O que foi comprado</th><th>Observação</th><th class="n">Valor</th></tr></thead><tbody>${g.notas.sort((a,b)=>String(b.data).localeCompare(String(a.data))).map(n=>`<tr class="clic" data-k="${esc(n._v._k||"a:"+n._v.id)}"><td>${fmt(n.data)}</td><td class="quebra">${esc(n._v.idObra)} - ${esc(n._v.obra)}</td><td>${esc((n.tecnico||"").split(" ")[0])}</td><td class="quebra">${esc(n.desc)}</td><td class="quebra">${esc(n.obs||"")}</td><td class="n">${brl(n.valor)}</td></tr>`).join("")}</tbody></table></div>`;
+    $("j-det").querySelectorAll("tr.clic").forEach(tr=>tr.onclick=()=>abrirVisita(tr.dataset.k));}
+}
 function tabelaNotas(notas,editavel){
-  return `<div class="tabela"><table><thead><tr><th>Nota</th><th>Data</th><th>O que foi comprado</th><th>Estabelecimento</th><th>Técnico</th><th class="n">Valor</th>${editavel?"<th></th>":""}</tr></thead><tbody>${notas.map(n=>`<tr${n.recusada?' style="opacity:.5"':""}><td>${n.mini||n.foto?`<img src="${esc(n.mini||n.foto)}" alt="Nota" data-foto="${esc(n.id)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;cursor:zoom-in">`:"-"}</td><td>${fmt(n.data)}</td><td class="quebra">${esc(n.desc)}${n.recusada?' <span class="pill p-ruim">recusada</span>':""}</td><td class="quebra">${esc(n.loja||"")}${n.cnpj?`<small>${esc(n.cnpj)}</small>`:""}</td><td>${esc((n.tecnico||"").split(" ")[0])}</td><td class="n">${brl(n.valor)}${n.digitado?'<small class="atn" title="A leitura da foto falhou e o técnico digitou o valor: confira com a foto.">valor digitado</small>':""}</td>${editavel?`<td><button type="button" class="btn sec" data-rec="${esc(n.id)}" style="padding:4px 10px;font-size:.78rem">${n.recusada?"Aceitar":"Recusar"}</button></td>`:""}</tr>`).join("")}
-   <tr class="tot"><td colspan="5">Total aceito (${notas.filter(n=>!n.recusada).length} nota(s))</td><td class="n">${brl(notas.filter(n=>!n.recusada).reduce((a,n)=>a+(n.valor||0),0))}</td>${editavel?"<td></td>":""}</tr></tbody></table></div>`;
+  const ac=notas.filter(n=>!n.recusada),pj={};ac.forEach(n=>{const k=n.just||"—";pj[k]=(pj[k]||0)+(n.valor||0);});
+  const resumoJ=ac.length?`<div class="just-res">${Object.entries(pj).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span><b>${esc(k==="—"?"Sem justificativa":justNome(k))}</b> ${brl(v)}</span>`).join("")}</div>`:"";
+  return `<div class="tabela"><table><thead><tr><th>Nota</th><th>Data</th><th>O que foi comprado</th><th>Justificativa</th><th>Estabelecimento</th><th>Técnico</th><th class="n">Valor</th>${editavel?"<th></th>":""}</tr></thead><tbody>${notas.map(n=>`<tr${n.recusada?' style="opacity:.5"':""}><td>${n.mini||n.foto?`<img src="${esc(n.mini||n.foto)}" alt="Nota" data-foto="${esc(n.id)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;cursor:zoom-in">`:"-"}</td><td>${fmt(n.data)}</td><td class="quebra">${esc(n.desc)}${n.recusada?' <span class="pill p-ruim">recusada</span>':""}</td><td class="quebra">${n.just?`<span class="pill p-neu" title="${esc((JUST.find(x=>x[0]===n.just)||[])[2]||"")}">${esc(justNome(n.just))}</span>`:'<span class="status">-</span>'}${n.obs?`<small>${esc(n.obs)}</small>`:""}</td><td class="quebra">${esc(n.loja||"")}${n.cnpj?`<small>${esc(n.cnpj)}</small>`:""}</td><td>${esc((n.tecnico||"").split(" ")[0])}</td><td class="n">${brl(n.valor)}${n.digitado?'<small class="atn" title="A leitura da foto falhou e o técnico digitou o valor: confira com a foto.">valor digitado</small>':""}</td>${editavel?`<td><button type="button" class="btn sec" data-rec="${esc(n.id)}" style="padding:4px 10px;font-size:.78rem">${n.recusada?"Aceitar":"Recusar"}</button></td>`:""}</tr>`).join("")}
+   <tr class="tot"><td colspan="6">Total aceito (${notas.filter(n=>!n.recusada).length} nota(s))</td><td class="n">${brl(notas.filter(n=>!n.recusada).reduce((a,n)=>a+(n.valor||0),0))}</td>${editavel?"<td></td>":""}</tr></tbody></table></div>${resumoJ}`;
 }
 const FOTOS={};
 document.addEventListener("click",async e=>{const im=e.target.closest&&e.target.closest("img[data-foto]");if(!im)return;
