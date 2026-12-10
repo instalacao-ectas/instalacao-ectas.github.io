@@ -179,3 +179,9 @@ header .wrap{position:relative}
 .hh-res div{background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:.75rem;font-weight:600;color:var(--muted)}
 .hh-res b{display:block;font-size:1.15rem;color:var(--fg);font-variant-numeric:tabular-nums}
 .hh-aviso{font-size:.82rem;color:var(--danger)}
+.foto .aviso-leg{display:none;color:#B3261E;font-size:.8rem;font-weight:700}
+.foto.sem-leg{border-color:#B3261E;box-shadow:0 0 0 1px #B3261E}
+.foto.sem-leg textarea{border-color:#B3261E;background:#FDECEA}
+.foto.sem-leg .aviso-leg{display:block}
+label.btn.bloq{opacity:.45;filter:grayscale(1)}
+#foto-info.err{color:#B3261E;font-weight:700}

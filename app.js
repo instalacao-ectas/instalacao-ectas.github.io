@@ -1,6 +1,6 @@
 (function(){
 "use strict";
-const VERSAO="19/11/2026 17:30";
+const VERSAO="10/12/2026 14:05";
 const $=id=>document.getElementById(id);
 const CLIMAS=["☀️ Bom","⛅ Nublado","🌧️ Chuva","⛈️ Impraticável"];
 const MO=[["m_lid","Líder"],["m_mon","Montador"],["m_aux","Auxiliar"],["m_out","Outros"]];
@@ -130,6 +130,15 @@ function validar(){
   if(!$("resp").value.trim())falta.push("responsável");
   if(!$("ativ").value.trim())falta.push("atividades executadas");
   if(falta.length){msg("Preencha: "+falta.join(", ")+".",true);return false;}
+  // legenda obrigatória em todas as fotos
+  const semLeg=fotos.map((f,i)=>String(f.desc||"").trim()?-1:i).filter(i=>i>=0);
+  if(semLeg.length){
+    fotos.forEach((f,i)=>{f.semLeg=semLeg.includes(i);});renderFotos();
+    const nums=semLeg.map(i=>i+1),txt=nums.length===1?"da foto "+nums[0]:"das fotos "+nums.slice(0,-1).join(", ")+" e "+nums.at(-1);
+    msg("Escreva a legenda "+txt+". A legenda é obrigatória em todas as fotos.",true);
+    const t=$("fd-"+semLeg[0]);if(t){t.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(()=>t.focus(),300);}
+    return false;
+  }
   {const fr=lerForm(),H=horas(fr);
    if(H.estouro){msg("Hora técnica: deslocamento + preparação + improdutivo passou da jornada do dia ("+fh(H.jor)+" h). Confira as horas.",true);$("h_des").focus();return false;}
    if(H.imp>0&&!fr.h_mot){msg("Hora técnica: escolha o motivo do improdutivo.",true);$("h_mot").focus();return false;}}
@@ -187,17 +196,33 @@ async function addFotos(list){
 }
 function renderFotos(){
   $("fotos").innerHTML=fotos.map((f,i)=>`
-    <div class="foto" data-i="${i}">
+    <div class="foto${f.semLeg&&!String(f.desc||"").trim()?" sem-leg":""}" data-i="${i}">
       <div class="img"><img src="${esc(f.url)}" alt="Foto ${i+1}"><span class="n">${i+1}</span></div>
-      <textarea id="fd-${i}" data-i="${i}" placeholder="Legenda: o que mostra esta foto?">${esc(f.desc)}</textarea>
+      <textarea id="fd-${i}" data-i="${i}" placeholder="Legenda obrigatória: o que mostra esta foto?" aria-required="true">${esc(f.desc)}</textarea>
+      <span class="aviso-leg">Escreva a legenda desta foto</span>
       <div class="ft"><button type="button" class="btn sec" data-fa="rm">Remover</button></div>
     </div>`).join("");
-  const n=fotos.length;
-  $("foto-info").textContent=n?`${n} foto${n>1?"s":""}. Escreva a legenda de cada uma; ela sai embaixo da foto no PDF.`:"Tire as fotos e escreva a legenda de cada uma (local, serviço, estaca ou trecho).";
+  travarFotos();
 }
+// a próxima foto só é liberada depois de escrever a legenda da anterior
+const fotoSemLegenda=()=>fotos.findIndex(f=>!String(f.desc||"").trim());
+function travarFotos(){
+  const i=fotoSemLegenda(),n=fotos.length,trava=i>=0;
+  ["lb-cam","lb-gal"].forEach(id=>{$(id).classList.toggle("bloq",trava);$(id).setAttribute("aria-disabled",String(trava));});
+  const info=$("foto-info");info.classList.toggle("err",trava);
+  info.textContent=trava?`Escreva a legenda da foto ${i+1} para liberar a próxima foto.`
+    :n?`${n} foto${n>1?"s":""}. Para mais uma, toque em Tirar foto. A legenda sai embaixo da foto no PDF.`
+    :"Tire uma foto por vez e escreva a legenda dela (local, serviço, estaca ou trecho) antes da próxima.";
+}
+["lb-cam","lb-gal"].forEach(id=>$(id).addEventListener("click",e=>{
+  const i=fotoSemLegenda();if(i<0)return;
+  e.preventDefault();
+  fotos[i].semLeg=true;renderFotos();
+  const t=$("fd-"+i);if(t){t.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(()=>t.focus(),300);}
+}));
 $("cam").onchange=e=>{addFotos([...e.target.files]);e.target.value="";};
 $("gal").onchange=e=>{addFotos([...e.target.files]);e.target.value="";};
-$("fotos").addEventListener("input",e=>{const t=e.target.closest("textarea[data-i]");if(t){fotos[+t.dataset.i].desc=t.value;update();}e.stopPropagation();});
+$("fotos").addEventListener("input",e=>{const t=e.target.closest("textarea[data-i]");if(t){fotos[+t.dataset.i].desc=t.value;if(t.value.trim())t.closest(".foto").classList.remove("sem-leg");travarFotos();update();}e.stopPropagation();});
 $("fotos").addEventListener("click",e=>{
   const b=e.target.closest("button[data-fa]");if(!b)return;
   const i=+b.closest(".foto").dataset.i;
