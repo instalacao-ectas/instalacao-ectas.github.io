@@ -40,9 +40,9 @@ const T = {
     tit: ["Nome", "Nome na Agenda Técnica (se for diferente)", "Salário [R$]", "Benefícios [R$]", "Impostos [R$]", "Ativo (Sim/Não)",
       "Última alteração pelo painel", "Histórico de custo (data: salário + benefícios + impostos)"] },
   notas: { aba: "Notas", cols: ["id", "visita", "obra", "data", "valor", "descricao", "estabelecimento", "cnpj", "tecnico", "login", "enviada_em",
-      "recusada", "foto_id", "foto_link", "miniatura", "leitura", "digitado"],
+      "recusada", "foto_id", "foto_link", "miniatura", "leitura", "digitado", "justificativa", "observacao"],
     tit: ["Código da nota", "Código da visita", "Obra", "Data da nota", "Valor [R$]", "O que foi comprado", "Estabelecimento", "CNPJ", "Técnico", "Login do técnico",
-      "Enviada em", "Recusada pelo supervisor", "Foto (ID no Drive)", "Foto da nota", "Miniatura (não editar)", "Texto lido da nota", "Valor digitado pelo técnico (leitura falhou)"] },
+      "Enviada em", "Recusada pelo supervisor", "Foto (ID no Drive)", "Foto da nota", "Miniatura (não editar)", "Texto lido da nota", "Valor digitado pelo técnico (leitura falhou)", "Justificativa", "Observação do técnico"] },
   param: { aba: "Parâmetros", cols: ["chave", "valor", "descricao"], tit: ["Chave", "Valor", "Descrição"] }
 };
 
@@ -171,7 +171,7 @@ function params_() { const p = {}; ler_("param").forEach(x => p[String(x.chave)]
 function nota_(n) {
   return { id: String(n.id), valor: r2_(n.valor), desc: String(n.descricao || ""), data: String(n.data || ""), loja: String(n.estabelecimento || ""),
     cnpj: String(n.cnpj || ""), tecnico: String(n.tecnico || ""), login: String(n.login || ""), enviadaEm: String(n.enviada_em || ""),
-    recusada: /^s/i.test(String(n.recusada || "")), digitado: /^s/i.test(String(n.digitado || "")), mini: String(n.miniatura || ""), temFoto: !!String(n.foto_id || "") };
+    recusada: /^s/i.test(String(n.recusada || "")), digitado: /^s/i.test(String(n.digitado || "")), just: String(n.justificativa || "").slice(0, 3), obs: String(n.observacao || ""), mini: String(n.miniatura || ""), temFoto: !!String(n.foto_id || "") };
 }
 function notasPorVisita_() {
   const m = {};
@@ -364,6 +364,9 @@ function acaoCampo_(b) {
     return { ok: false, erro: "ação desconhecida" };
   } finally { lock.releaseLock(); }
 }
+const JUSTIFICATIVAS = { PRO: "Projeto: erro de projeto", EXV: "Extravio: perda de material no transporte/obra", EXP: "Expedição: material em lista, não enviado",
+  AJU: "Ajuste: ajuste em campo", DAN: "Danificado: item danificado", ESP: "Especificação: divergência de projeto com material comprado",
+  MAN: "Manutenção: material para realizar manutenção", OUT: "Outros (ver observação)" };
 const doTecnico_ = (v, u) => v.resp && String(v.resp.login || "").toLowerCase() === u.login;
 function campoListar_(u) {
   const nv = notasPorVisita_(), limite = Utilities.formatDate(new Date(Date.now() - 45 * 864e5), TZ, "yyyy-MM-dd");
@@ -389,6 +392,9 @@ function notaSalvar_(u, idVisita, n) {
   const valor = r2_(n.valor), desc = limpa_(n.desc, 300);
   if (!(valor > 0)) return { ok: false, erro: "Informe o valor da nota." };
   if (!desc) return { ok: false, erro: "Diga o que foi comprado." };
+  const just = String(n.just || "").toUpperCase(), obs = limpa_(n.obs, 300);
+  if (!JUSTIFICATIVAS[just]) return { ok: false, erro: "Selecione a justificativa da compra." };
+  if (just === "OUT" && !obs) return { ok: false, erro: "Para Outros, explique o motivo na observação." };
   const id = "N" + Utilities.getUuid().replace(/-/g, "").slice(0, 12);
   let fotoId = "", link = "";
   const m = String(n.foto || "").match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
@@ -401,7 +407,7 @@ function notaSalvar_(u, idVisita, n) {
   const mini = /^data:image\/jpeg;base64,/.test(String(n.mini || "")) && String(n.mini).length < 40000 ? String(n.mini) : "";
   gravar_("notas", { id: id, visita: idVisita, obra: limpa_(a.v.idObra + " - " + a.v.obra, 180), data: ehData_(n.data) ? n.data : Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"),
     valor: String(valor).replace(".", ","), descricao: desc, estabelecimento: limpa_(n.loja, 120), cnpj: limpa_(n.cnpj, 20), tecnico: u.nome, login: u.login,
-    enviada_em: agora_(), recusada: "", foto_id: fotoId, foto_link: link, miniatura: mini, leitura: limpa_(n.leitura, 1500), digitado: n.digitado ? "Sim" : "" }, 0);
+    enviada_em: agora_(), recusada: "", foto_id: fotoId, foto_link: link, miniatura: mini, leitura: limpa_(n.leitura, 1500), digitado: n.digitado ? "Sim" : "", justificativa: just + " - " + JUSTIFICATIVAS[just], observacao: obs }, 0);
   atualizarTotais_(idVisita);
   return { ok: true, id: id };
 }
