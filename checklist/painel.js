@@ -9,7 +9,8 @@ const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } c
 let D = ler("supt-dados", { obras: {}, itens: [], fonte: "", em: null });   // dados em uso
 const ssGet = k => { try { return sessionStorage.getItem(k) || ""; } catch (e) { return ""; } }, ssSet = (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { } };
 let SENHA = ssGet("sup-senha"), USUARIO = "", NOME = ler("supt-nome", "");   // senha do Painel do Diário: a mesma sessão dos outros painéis   // entrada só com a senha
-const UI = { aba: "obras", filtro: "ativas", busca: "", ano: new Date().getFullYear(), obra: null, form: null, link: null, carregando: false, erro: "" };
+let FILA = ler("supt-fila", []), enviandoFila = false, timerFila = null;   // fila de gravação (ver o fim do arquivo)
+const UI = { rascunhos: ler("supt-rasc", {}), aba: "obras", filtro: "ativas", busca: "", ano: new Date().getFullYear(), obra: null, form: null, link: null, carregando: false, erro: "" };
 const SITUACOES = ["Em pré-instalação", "Mobilizada", "Instalação concluída", "Suspensa", "Cancelada"];
 const ROTULO = { "Concluído": "Sim", "Pendente": "Não", "Em andamento": "Não", "Não aplicável": "Não se aplica", "": "Sem resposta" };
 const APP_CAMPO = "https://instalacao-ectas.github.io/checklist/";
@@ -61,6 +62,7 @@ async function carregarCentral() {
   UI.carregando = true; UI.erro = ""; render();
   try { await subirLocais(); } catch (e) { if (e.senha) { SENHA = ""; ssSet("sup-senha", ""); UI.erro = "Senha do Painel do Diário incorreta."; UI.carregando = false; render(); return; } }
   try { const r = await api({ acao: "supCarregar" }); const ob = {}; for (const o of r.obras || []) ob[o.id] = o;
+    for (const m of FILA) { const x = ob[m.obra]; if (x) x.checklist = { ...(x.checklist || {}), [m.cod]: m.dados }; }   // o que ainda não chegou à central continua valendo
     D = { obras: ob, itens: r.itens || [], tecnicos: r.tecnicos || [], fonte: "central", em: new Date().toISOString(), planilha: r.planilha || "", eu: r.eu || null, supervisores: [], config: r.config || {},
       usuarios: r.usuarios || [], obrasDiario: r.obrasDiario || [], agendaOk: !!r.agendaOk }; gravar("supt-dados", D);
   } catch (e) { if (e.senha) { SENHA = ""; ssSet("sup-senha", ""); UI.erro = "Senha do Painel do Diário incorreta."; } else if (e.message && e.message !== "erro" && !/fetch/i.test(e.message)) UI.erro = e.message; else UI.erro = "Não foi possível falar com a central. Mostrando os últimos dados carregados."; }
@@ -101,10 +103,11 @@ function toast(m) { const t = h("div", { class: "toast", role: "status", text: m
 function topo() {
   $("#fonte").textContent = D.fonte === "central" ? (D.eu && D.eu.nome ? D.eu.nome + " · " : "") + "Dados da central · " + (D.em ? new Date(D.em).toLocaleString("pt-BR") : "")
     : D.fonte === "arquivos" ? "Dados salvos neste navegador" : "Checklist de Pré-Instalação";
+  pintarFila();
   const ac = [];
   if (!CENTRAL.url || SENHA) ac.push(h("button", { class: "acao", onclick: () => { UI.form = "nova"; UI.obra = null; render(); scrollTo(0, 0); } }, "+ Nova obra"));
   if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: carregarCentral }, UI.carregando ? "Atualizando…" : "Atualizar"));
-  if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: () => { SENHA = ""; ssSet("sup-senha", ""); NOME = ""; gravar("supt-nome", ""); D = { obras: {}, itens: [], fonte: "" }; gravar("supt-dados", D); UI.obra = null; UI.form = null; render(); } }, "Sair"));
+  if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: async () => { if (FILA.length) { toast("Salvando antes de sair…"); await enviarFila(); if (FILA.length) { toast("Sem conexão: as alterações ficam guardadas neste navegador e são enviadas quando você entrar de novo."); } } SENHA = ""; ssSet("sup-senha", ""); NOME = ""; gravar("supt-nome", ""); D = { obras: {}, itens: [], fonte: "" }; gravar("supt-dados", D); UI.obra = null; UI.form = null; render(); } }, "Sair"));
   if (D.fonte) ac.push(h("button", { class: "acao", onclick: exportar }, "Exportar Excel"));
   $("#acoes").replaceChildren(...ac); }
 
@@ -311,9 +314,8 @@ async function salvarResposta(o, cod, patch) {
   const p = planejamento(o);
   if (p.completo && !antes && !p.liberada) toast("Planejamento e itens do cliente confirmados. Agora clique em “Enviar autorização para o campo”.");
   if (!p.completo && p.liberada) toast("Atenção: a obra já está autorizada para o campo. Se algo mudou, cancele a autorização.");
-  render();
-  if (CENTRAL.url) { try { await api({ acao: "supSalvarRespostas", mudancas: [{ obra: o.id, cod, dados }] }); }
-    catch (e) { UI.erro = e.senha ? "Senha do supervisor incorreta." : "Sem conexão com a central: a resposta não foi salva. Tente de novo."; render(); } } }
+  renderDepois();
+  if (CENTRAL.url) enfileirar([{ obra: o.id, cod, dados }]); }
 async function autorizarCampo(o, sim) {
   const ok = await salvarObra({ id: o.id, liberadoCampo: sim ? new Date().toISOString() : "" },
     sim ? "Autorização enviada: checklist liberado para " + (o.tecnico || "o técnico") : "Autorização cancelada: o campo voltou a ficar bloqueado");
@@ -850,9 +852,6 @@ function exportar() {
   XLSX.utils.book_append_sheet(wb, w1, "OBRAS"); XLSX.utils.book_append_sheet(wb, w2, "REGISTRO"); XLSX.utils.book_append_sheet(wb, w3, "MES A MES " + UI.ano);
   XLSX.writeFile(wb, `Checklist_ECTAS_consolidado_${hoje()}.xlsx`, { cellDates: true }); }
 
-/* ---------- início ---------- */
-render();
-if (CENTRAL.url && SENHA && NOME) carregarCentral();
 
 /* =====================================================================
    VERSÃO DE TESTE: login do Painel do Diário, obras e técnicos do Diário,
@@ -860,7 +859,7 @@ if (CENTRAL.url && SENHA && NOME) carregarCentral();
    ===================================================================== */
 const mobPrev = o => o.previsaoMob || (o.agenda && o.agenda.ini) || "";
 const BLOCOS = [["Bases civis", ["CIV-01", "CIV-02", "CIV-03", "CIV-04", "CIV-05", "CIV-06"]], ["Casa de operação", ["CIV-07"]],
-  ["Acesso e área de armazenamento", ["CIV-14", "CIV-15"]], ["Energia para a equipe", ["ELE-01"]], ["Materiais das listas e compras", ["MAT-01", "MAT-02", "MAT-03"]],
+  ["Acesso e área de armazenamento", ["CIV-14", "CIV-15"]], ["Disponibilidade de energia elétrica", ["ELE-01"]], ["Materiais das listas comprados", ["MAT-01", "MAT-02", "MAT-03"]],
   ["Posicionamento dos tanques", ["MON-01"]], ["Integração de segurança", ["SEG-01"]]];
 function blocosCliente() {
   const cli = itensCliente(), usados = new Set(), out = [];
@@ -879,8 +878,8 @@ async function salvarVarias(o, lista) {   // lista: [[cod, patch]]
   for (const [cod, patch] of lista) { const dados = { ...reg(o, cod), ...patch, em: new Date().toISOString(), por: quem };
     for (const k of Object.keys(dados)) if (dados[k] === undefined) delete dados[k];
     o.checklist = { ...(o.checklist || {}), [cod]: dados }; mud.push({ obra: o.id, cod, dados }); }
-  D.obras[o.id] = o; gravar("supt-dados", D); render();
-  try { await api({ acao: "supSalvarRespostas", mudancas: mud }); } catch (e) { UI.erro = e.senha ? "Senha incorreta." : "Sem conexão com a central: não foi salvo. Tente de novo."; render(); } }
+  D.obras[o.id] = o; gravar("supt-dados", D); renderDepois();
+  enfileirar(mud); }
 function secaoBlocos(o) {
   const bls = blocosCliente(); if (!bls.length) return [];
   const ok = bls.filter(b => ["ok", "na"].includes(estadoBloco(o, b).k)).length;
@@ -919,7 +918,7 @@ async function lerPdfs(o, arquivos) {
       const proj = String(r.info.projeto || "").replace(/^0+/, ""), id = String(o.id).replace(/^0+/, "");
       const foraN = new Set(r.itens.filter(i => i.cor === "excluido" || i.cor === "definir").map(i => i.n)); r.avisos = r.avisos.filter(x => !foraN.has(x.n));
       lista.push({ arquivo: f.name, b64: b64DeArquivo(buf), ...r, outraObra: proj && proj !== id ? r.info.projeto : "" });
-      toast(`${f.name}: ${r.itens.length} itens lidos`);
+      salvarRasc(); toast(`${f.name}: ${r.itens.length} itens lidos`);
     } catch (e) { toast("Não consegui ler " + f.name + "."); } }
   render(); }
 function blocoMateriais(o) {
@@ -941,7 +940,7 @@ function revisaoRascunho(o, r, k) {
   const msg = h("span", { class: "meta" });
   const enviar = async ev => { msg.textContent = "Enviando…";
     try { await api({ acao: "supSalvarLista", lista: { obra: o.id, arquivo: r.arquivo, titulo: r.titulo, tipo: r.tipo, revisao: r.info.revisao, itens: r.itens, pdfB64: r.b64, enviar: ev } });
-      UI.rascunhos[o.id].splice(k, 1); toast(ev ? "Lista enviada ao técnico" : "Lista salva"); await carregarCentral(); } catch (e) { msg.textContent = e.message; } };
+      UI.rascunhos[o.id].splice(k, 1); salvarRasc(); toast(ev ? "Lista enviada ao técnico" : "Lista salva"); await carregarCentral(); } catch (e) { msg.textContent = e.message; } };
   return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px;border:2px solid var(--azul)" },
     h("div", { class: "row" }, h("b", { text: (r.titulo || r.arquivo) + (r.info.revisao ? " · rev. " + r.info.revisao : "") }), h("span", { class: "meta", text: r.arquivo + ` · ${r.itens.length} itens lidos em ${r.paginas} página(s)` })),
     h("div", { class: "meta", text: [r.info.cliente && "Cliente: " + r.info.cliente, r.info.obra && "Obra: " + r.info.obra, r.info.projeto && "Código projeto: " + r.info.projeto, r.info.engenheiro && "Eng.: " + r.info.engenheiro].filter(Boolean).join(" · ") }),
@@ -949,10 +948,10 @@ function revisaoRascunho(o, r, k) {
     r.avisos.length ? h("div", { class: "notice warn", text: "Para revisar: " + r.avisos.map(a => `item ${a.n} ${a.msg}`).join("; ") + ". Corrija na tabela abaixo antes de enviar." }) : null,
     fora ? h("div", { class: "meta", text: `${fora} item(ns) excluído(s) ou a definir pela engenharia não vão para o técnico conferir.` }) : null,
     tabelaItens(r.itens, i => r.avisos.some(a => a.n === i.n) ? h("span", { class: "row", style: "gap:4px" },
-      h("input", { class: "busca", style: "width:64px;padding:4px 6px;font-size:12px", value: i.qtd, title: "Quantidade", onchange: e => { i.qtd = e.target.value.trim(); r.avisos = r.avisos.filter(a => !(a.n === i.n && /quantidade/.test(a.msg))); } }),
-      h("input", { class: "busca", style: "width:54px;padding:4px 6px;font-size:12px", value: i.un, placeholder: "un", title: "Unidade", onchange: e => { i.un = e.target.value.trim(); r.avisos = r.avisos.filter(a => !(a.n === i.n && /unidade/.test(a.msg))); render(); } })) : null),
+      h("input", { class: "busca", style: "width:64px;padding:4px 6px;font-size:12px", value: i.qtd, title: "Quantidade", onchange: e => { i.qtd = e.target.value.trim(); r.avisos = r.avisos.filter(a => !(a.n === i.n && /quantidade/.test(a.msg))); salvarRasc(); } }),
+      h("input", { class: "busca", style: "width:54px;padding:4px 6px;font-size:12px", value: i.un, placeholder: "un", title: "Unidade", onchange: e => { i.un = e.target.value.trim(); r.avisos = r.avisos.filter(a => !(a.n === i.n && /unidade/.test(a.msg))); salvarRasc(); render(); } })) : null),
     h("div", { class: "row" }, h("button", { class: "btn", onclick: () => enviar(true) }, `Enviar ao campo · ${r.itens.length - fora} itens`), h("button", { class: "btn sec", onclick: () => enviar(false) }, "Salvar sem enviar"),
-      h("button", { class: "more", onclick: () => { UI.rascunhos[o.id].splice(k, 1); render(); } }, "Descartar"), msg)); }
+      h("button", { class: "more", onclick: () => { UI.rascunhos[o.id].splice(k, 1); salvarRasc(); render(); } }, "Descartar"), msg)); }
 function cartaoLista(o, l) {
   const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), conf = l.conferencia || {}, an = l.analise || {};
   const div = vale.filter(i => (conf[i.n] || {}).s === "div"), feitos = vale.filter(i => (conf[i.n] || {}).s).length;
@@ -1022,3 +1021,45 @@ function telaAcesso() {
         h("button", { class: "btn", onclick: async () => { m3.textContent = "Salvando…"; try { await api({ acao: "supSalvarConfig", config: { avisoEmails: $("#c-emails").value } }); m3.textContent = ""; toast("Avisos salvos"); await carregarCentral(); } catch (e) { m3.textContent = e.message; } } }, "Salvar"),
         h("button", { class: "btn sec", onclick: async () => { const para = ($("#c-emails").value.split(/[,;\s]+/).filter(Boolean)[0]) || ""; m3.textContent = "Enviando…";
           try { await api({ acao: "supTestarEmail", para }); m3.textContent = "E-mail de teste enviado para " + para + "."; } catch (e) { m3.textContent = e.message; } } }, "Enviar e-mail de teste"), m3))); }
+
+/* ---------- fila de gravação: cada resposta fica salva neste navegador na hora e vai para a central em segundo plano.
+   Dá para sair da obra, trocar de obra ou fechar a página sem esperar: o que não chegou à central é reenviado. ---------- */
+const gravarFila = () => gravar("supt-fila", FILA);
+function enfileirar(muds) {
+  for (const m of muds) { const i = FILA.findIndex(x => x.obra === m.obra && x.cod === m.cod); if (i >= 0) FILA[i] = m; else FILA.push(m); }
+  gravarFila(); pintarFila(); clearTimeout(timerFila); timerFila = setTimeout(enviarFila, 700); }
+async function enviarFila() {
+  if (enviandoFila || !FILA.length || !SENHA) { pintarFila(); return; }
+  if (!navigator.onLine) { pintarFila(); return; }
+  enviandoFila = true; pintarFila();
+  const lote = FILA.slice(0, 60);
+  try { await api({ acao: "supSalvarRespostas", mudancas: lote });
+    FILA = FILA.filter(m => !lote.some(l => l.obra === m.obra && l.cod === m.cod && l.dados.em === m.dados.em)); gravarFila(); UI.erroFila = "";
+  } catch (e) { UI.erroFila = e.senha ? "senha" : "rede"; }
+  enviandoFila = false; pintarFila();
+  if (FILA.length && !UI.erroFila) setTimeout(enviarFila, 300); }
+function pintarFila() {
+  let el = document.getElementById("fila-status");
+  if (!el) { const box = document.getElementById("acoes"); if (!box) return; el = h("span", { id: "fila-status", class: "meta", style: "color:#DCE7EF;font-size:12px;font-weight:700;white-space:nowrap" }); box.prepend(el); }
+  el.textContent = enviandoFila ? "Salvando…" : FILA.length ? (UI.erroFila === "senha" ? "Entre de novo para salvar" : `${FILA.length} alteração(ões) a salvar · tentando de novo`) : (D.fonte === "central" ? "✓ Tudo salvo" : ""); }
+setInterval(() => { if (FILA.length) enviarFila(); }, 20000);
+addEventListener("online", () => enviarFila());
+// ao sair: grava o campo que estava sendo digitado e manda o que faltar mesmo com a página fechando
+addEventListener("pagehide", () => {
+  const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ae.dispatchEvent(new Event("change", { bubbles: true }));
+  if (FILA.length && SENHA && navigator.sendBeacon) { try { navigator.sendBeacon(CENTRAL.url, new Blob([JSON.stringify({ acao: "supSalvarRespostas", mudancas: FILA, senha: SENHA, nome: NOME })], { type: "text/plain;charset=utf-8" })); } catch (e) { } } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ae.blur(); enviarFila(); } });
+setTimeout(enviarFila, 1500);
+
+// listas lidas e ainda não enviadas ficam guardadas neste navegador (com o PDF, se couber)
+function salvarRasc() {
+  try { localStorage.setItem("supt-rasc", JSON.stringify(UI.rascunhos)); }
+  catch (e) { try { const leve = {}; for (const [k, v] of Object.entries(UI.rascunhos)) leve[k] = v.map(r => ({ ...r, b64: "" })); localStorage.setItem("supt-rasc", JSON.stringify(leve)); } catch (e2) { } } }
+
+// redesenha um instante depois: o clique em outro botão (Voltar, outra obra) não se perde quando um campo de texto acabou de ser salvo
+let timerRender = null;
+function renderDepois() { clearTimeout(timerRender); timerRender = setTimeout(render, 220); }
+
+/* ---------- início (no fim do arquivo: todas as funções e constantes já existem) ---------- */
+render();
+if (CENTRAL.url && SENHA && NOME) carregarCentral();
