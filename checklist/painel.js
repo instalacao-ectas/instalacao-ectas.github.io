@@ -350,7 +350,7 @@ function blocoPlanejamento(o) {
         h("button", { class: "more", onclick: () => autorizarCampo(o, false) }, "Cancelar autorização"))
     : h("div", { class: "pl-rodape" },
         h("span", { class: "meta", text: p.completo ? "Planejamento e itens do cliente para a mobilização confirmados. Envie a autorização para liberar a equipe." : `Faltam ${p.total - p.ok} item(ns) de planejamento ou do cliente (etapa Mobilização) com Sim ou N/A para liberar o envio.` }),
-        h("button", { class: "btn", disabled: !p.completo || null, onclick: () => autorizarCampo(o, true) }, "Enviar autorização para o campo"));
+        h("button", { class: "btn wa", disabled: !p.completo || null, onclick: () => autorizarCampo(o, true) }, "Enviar autorização para o campo"));
   return h("div", { class: "card ck", style: "border-color:" + (p.liberada ? "var(--ok)" : "var(--warn)") },
     h("div", { class: "row", style: "padding:10px 0" }, h("b", { text: p.liberada ? "Supervisor: planejamento" : "Supervisor: planejamento e confirmação com o cliente" }), h("span", { class: "grow" }),
       h("span", { class: "pill " + (p.liberada ? "p-ok" : p.completo ? "p-mob" : "p-warn"), text: p.liberada ? "Autorizado para o campo" : p.completo ? "Pronto para autorizar" : `${p.ok} de ${p.total} · campo bloqueado` })),
