@@ -341,7 +341,7 @@ function blocoPlanejamento(o) {
   const secao = (titulo, sub, arr, rot) => arr.length ? [h("div", { class: "pl-sec" }, h("b", { text: titulo }), h("span", { class: "meta", text: sub }), h("span", { class: "grow" }), h("span", { class: "pill " + (okDe(arr) === arr.length ? "p-ok" : "p-warn"), text: `${okDe(arr)}/${arr.length}` })),
     ...[...new Set(arr.map(i => i.categoria))].flatMap(c => [rot.cod ? h("div", { class: "pl-cat", text: c }) : null, ...arr.filter(i => i.categoria === c).map(it => linha(it, rot))]).filter(Boolean)] : [];
   const linhasTodas = [...secao("Planejamento", "interno ECTAS", its, RP),
-    ...secaoBlocos(o)];
+    ...(p.liberada ? [] : secaoBlocos(o))];   // obra liberada ao técnico: a confirmação com o cliente sai da tela
   const rodape = p.liberada
     ? h("div", { class: "pl-rodape ok" }, h("b", { text: "✓ Autorização enviada ao campo em " + new Date(o.liberadoCampo).toLocaleString("pt-BR") }),
         h("span", { class: "meta", text: `${o.tecnico || "O técnico"} já pode preencher o checklist desta obra.` }),
@@ -350,7 +350,7 @@ function blocoPlanejamento(o) {
         h("span", { class: "meta", text: p.completo ? "Planejamento e itens do cliente para a mobilização confirmados. Envie a autorização para liberar a equipe." : `Faltam ${p.total - p.ok} item(ns) de planejamento ou do cliente (etapa Mobilização) com Sim ou N/A para liberar o envio.` }),
         h("button", { class: "btn", disabled: !p.completo || null, onclick: () => autorizarCampo(o, true) }, "Enviar autorização para o campo"));
   return h("div", { class: "card ck", style: "border-color:" + (p.liberada ? "var(--ok)" : "var(--warn)") },
-    h("div", { class: "row", style: "padding:10px 0" }, h("b", { text: "Supervisor: planejamento e confirmação com o cliente" }), h("span", { class: "grow" }),
+    h("div", { class: "row", style: "padding:10px 0" }, h("b", { text: p.liberada ? "Supervisor: planejamento" : "Supervisor: planejamento e confirmação com o cliente" }), h("span", { class: "grow" }),
       h("span", { class: "pill " + (p.liberada ? "p-ok" : p.completo ? "p-mob" : "p-warn"), text: p.liberada ? "Autorizado para o campo" : p.completo ? "Pronto para autorizar" : `${p.ok} de ${p.total} · campo bloqueado` })),
     linhasTodas, rodape); }
 
