@@ -211,13 +211,12 @@ function telaObra(o) {
           : g.rev ? h("span", { class: "pill " + (g.rev === "aceito" || g.rev === "corrigido" ? "p-ok" : "p-bad"), text: { aceito: "Aceito", corrigir: "Corrigir", corrigido: "Corrigido" }[g.rev] }) : null))); } }
   return h("div", { style: "display:flex;flex-direction:column;gap:14px" },
     h("button", { class: "more", style: "align-self:flex-start", onclick: () => { UI.obra = null; UI.link = null; render(); } }, "‹ Voltar para as obras"),
-    blocoLink(o),
     h("div", { class: "row" },
-      h("button", { class: "btn wa", onclick: () => compartilharLink(o) }, "Avisar o técnico"),
       h("button", { class: "btn sec", onclick: () => { UI.form = o.id; render(); scrollTo(0, 0); } }, "Editar dados da obra"),
       o.dataRealMob ? null : h("button", { class: "btn sec", onclick: () => salvarObra({ id: o.id, dataRealMob: hoje(), situacao: "Mobilizada" }, "Mobilização registrada") }, "Registrar mobilização hoje")),
     blocoAnalise(o),   // análise do checklist do campo vem antes do planejamento
     blocoPlanejamento(o),
+    blocoLink(o),
     blocoMateriais(o),
     h("div", { class: "card", style: "display:flex;flex-direction:column;gap:12px" },
       h("div", { class: "row" }, h("span", { class: "code", text: o.id }), h("span", { class: "pill " + r.lib.c, text: r.lib.t })),
@@ -319,7 +318,7 @@ async function salvarResposta(o, cod, patch) {
 async function autorizarCampo(o, sim) {
   const ok = await salvarObra({ id: o.id, liberadoCampo: sim ? new Date().toISOString() : "" },
     sim ? "Autorização enviada: checklist liberado para " + (o.tecnico || "o técnico") : "Autorização cancelada: o campo voltou a ficar bloqueado");
-  if (ok && sim && !CENTRAL.url) { UI.link = o.id; render(); }   // sem a central, o técnico recebe a obra pelo link
+  if (ok && sim) { UI.link = o.id; render(); }   // sem a central, o técnico recebe a obra pelo link
 }
 function blocoPlanejamento(o) {
   const its = itensPlanejamento(), cli = itensCliente(); if (!its.length && !cli.length) return null;
@@ -347,6 +346,7 @@ function blocoPlanejamento(o) {
   const rodape = p.liberada
     ? h("div", { class: "pl-rodape ok" }, h("b", { text: "✓ Autorização enviada ao campo em " + new Date(o.liberadoCampo).toLocaleString("pt-BR") }),
         h("span", { class: "meta", text: `${o.tecnico || "O técnico"} já pode preencher o checklist desta obra.` }),
+        h("button", { class: "btn wa", onclick: () => compartilharLink(o) }, "Avisar o técnico"),
         h("button", { class: "more", onclick: () => autorizarCampo(o, false) }, "Cancelar autorização"))
     : h("div", { class: "pl-rodape" },
         h("span", { class: "meta", text: p.completo ? "Planejamento e itens do cliente para a mobilização confirmados. Envie a autorização para liberar a equipe." : `Faltam ${p.total - p.ok} item(ns) de planejamento ou do cliente (etapa Mobilização) com Sim ou N/A para liberar o envio.` }),
