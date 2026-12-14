@@ -591,10 +591,10 @@ async function pdfLiberacao(o) {
       return [it.codigo, it.item, rot(g.status), [g.parte ? "Resolve: " + g.parte : "", g.prev && g.status !== "Concluído" ? "Prazo " + fmt(g.prev) : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
   const lsPdf = (o.listas || []).filter(l => l.enviadaEm);
   if (lsPdf.length) { titulo("Listas de materiais (conferência do campo)");
-    tabela([["Lista", 70], ["Revisão", 16], ["Itens", 14], ["Conferida", 34], ["Divergências", W - 2 * M - 134]], lsPdf.map(l => { const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), c = l.conferencia || {}, an = l.analise || {};
-      const dv = vale.filter(i => (c[i.n] || {}).s === "div");
+    tabela([["Lista", 70], ["Revisão", 16], ["Itens", 14], ["Conferida", 34], ["Faltando", W - 2 * M - 134]], lsPdf.map(l => { const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), c = l.conferencia || {}, an = l.analise || {};
+      const dv = l.conferidoEm ? vale.filter(i => (c[i.n] || {}).s !== "ok") : [];
       return [l.titulo || l.arquivo, l.revisao || "", vale.length, l.conferidoEm ? dataHora(l.conferidoEm) + " · " + (l.conferidoPor || "") : "não conferida",
-        dv.length ? dv.map(i => `${i.n} ${i.desc}: ${(c[i.n] || {}).mot || ""} (prev. ${i.qtd}, cheg. ${(c[i.n] || {}).rec})` + ((an[i.n] || {}).d === "aceito" ? " · aceito" : (an[i.n] || {}).d === "reposicao" ? " · reposição" : "")).join("; ") : "nenhuma"]; })); }
+        dv.length ? dv.map(i => `${i.n} ${i.desc}: faltando (prev. ${i.qtd}, cheg. ${(c[i.n] || {}).s === "parcial" ? (c[i.n] || {}).rec : 0})` + ((an[i.n] || {}).d === "aceito" ? " · aceito" : (an[i.n] || {}).d === "reposicao" ? " · reposição" : "")).join("; ") : "nenhuma"]; })); }
   // fotos das pendências
   const fotos = []; for (const p of pend.filter(p => !p.mat)) for (const f of (p.g.fotos || []).filter(x => String(x).startsWith("d:"))) fotos.push({ id: f.slice(2), leg: p.it.codigo + " · " + p.it.item });
   if (fotos.length && D.fonte === "central") { titulo("Fotos das pendências");
@@ -770,7 +770,7 @@ async function compartilharLink(o) {
   if (!tecnicoDe(o.tecnico)) { toast("Escolha o técnico responsável antes de enviar o link."); UI.form = o.id; render(); return; }
   UI.link = o.id; render(); }
 function blocoLink(o) {
-  if (UI.link !== o.id) return null;
+  if (UI.link !== o.id || !planejamento(o).liberada) return null;   // o aviso ao técnico só aparece depois da autorização
   const t = tecnicoDe(o.tecnico);
   if (CENTRAL.url) {   // com a central, a obra aparece sozinha para o técnico ao entrar com a senha
     const txt = t ? `Olá, ${t.nome}! A obra ${o.id} ${o.nome || ""} está liberada no Checklist ECTAS (versão de teste):\n${APP_CAMPO}\nEntre com o mesmo usuário e senha do Diário de Obra (${t.login || ""}).` : "";
@@ -954,26 +954,28 @@ function revisaoRascunho(o, r, k) {
       h("button", { class: "more", onclick: () => { UI.rascunhos[o.id].splice(k, 1); salvarRasc(); render(); } }, "Descartar"), msg)); }
 function cartaoLista(o, l) {
   const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), conf = l.conferencia || {}, an = l.analise || {};
-  const div = vale.filter(i => (conf[i.n] || {}).s === "div"), feitos = vale.filter(i => (conf[i.n] || {}).s).length;
-  const st = l.conferidoEm ? (div.length ? { t: `Conferida · ${div.length} divergência(s)`, c: "p-bad" } : { t: "Conferida · tudo confere", c: "p-ok" })
+  const okN = i => (conf[i.n] || {}).s === "ok";
+  const div = l.conferidoEm ? vale.filter(i => !okN(i)) : [], feitos = vale.filter(okN).length, env = l.envios || [];
+  const st = l.conferidoEm ? (div.length ? { t: `${div.length} faltando · ${feitos}/${vale.length} chegaram`, c: "p-bad" } : { t: "Material completo", c: "p-ok" })
     : l.enviadaEm ? { t: `No campo · ${feitos}/${vale.length}`, c: "p-mob" } : { t: "Não enviada", c: "p-warn" };
   const chave = "lista|" + l.uid, aberto = UI.listaAberta === chave;
   const decidir = async (n, d, extra) => { try { await api({ acao: "supDecidirMaterial", uid: l.uid, n, decisao: d, ...(extra || {}) }); await carregarCentral(); } catch (e) { toast(e.message); } };
   const kids = [h("div", { class: "row" }, h("b", { text: (l.titulo || l.arquivo) + (l.revisao ? " · rev. " + l.revisao : "") }), h("span", { class: "pill " + st.c, text: st.t }), h("span", { class: "grow" }),
     h("button", { class: "more", onclick: () => { UI.listaAberta = aberto ? null : chave; render(); } }, aberto ? "Fechar" : "Ver itens"))];
   kids.push(h("div", { class: "meta", text: [l.arquivo, `${vale.length} itens para conferir`, l.enviadaEm ? "enviada em " + dataHora(l.enviadaEm) + (l.por ? " por " + l.por : "") : "", l.conferidoEm ? "conferida em " + dataHora(l.conferidoEm) + " por " + (l.conferidoPor || "técnico") : ""].filter(Boolean).join(" · ") }));
-  for (const i of div) { const c = conf[i.n], d = an[i.n] || {};
-    const prev = parseFloat(String(i.qtd).replace(",", ".")) || 0, rec = parseFloat(String(c.rec).replace(",", "."));
+  if (env.length) kids.push(h("div", { class: "notice " + (div.length ? "" : "ok"), text: "Envios do técnico: " + env.slice(-4).reverse().map(e => `${dataHora(e.em)} · ${e.por || ""} · ${e.falta} faltando` + (e.obs ? ` (“${e.obs}”)` : "")).join("  |  ") }));
+  if (div.length > 1) kids.push(h("div", { class: "row" }, h("button", { class: "btn", style: "padding:7px 12px;font-size:13px", onclick: async () => { for (const i of div) if ((an[i.n] || {}).d !== "reposicao") { try { await api({ acao: "supDecidirMaterial", uid: l.uid, n: i.n, decisao: "reposicao", prev: "" }); } catch (e) { toast(e.message); break; } } await carregarCentral(); } }, `Pedir reposição de todos (${div.length})`)));
+  for (const i of div) { const c = conf[i.n] || {}, d = an[i.n] || {};
+    const prev = parseFloat(String(i.qtd).replace(",", ".")) || 0, rec = c.s === "parcial" ? (parseFloat(String(c.rec).replace(",", ".")) || 0) : 0;
     kids.push(h("div", { class: "rev-linha" },
-      h("div", {}, h("b", { text: i.n + ". " }), i.desc, h("div", { class: "meta", style: "color:var(--bad)", text: `${c.mot || "Divergência"} · previsto ${i.qtd} ${i.un || ""} · chegaram ${isNaN(rec) ? "?" : rec}` + (!isNaN(rec) && rec < prev ? ` · faltam ${+(prev - rec).toFixed(2)}` : "") + (c.obs ? " · " + c.obs : "") })),
+      h("div", {}, h("b", { text: i.n + ". " }), i.desc, h("div", { class: "meta", style: "color:var(--bad)", text: `faltam ${+(prev - rec).toFixed(2)} ${i.un || ""} · previsto ${i.qtd}` + (c.s === "parcial" ? ` · chegaram ${rec}` : " · não chegou") + (c.obs ? " · " + c.obs : "") })),
       h("div", { class: "rev-ctl" }, h("div", { class: "rev-bts" },
         h("button", { class: "ck-b rev-b", style: d.d === "reposicao" ? "background:var(--marinho);color:#fff;border-color:var(--marinho)" : "", onclick: () => decidir(i.n, d.d === "reposicao" ? "" : "reposicao", { prev: d.prev || "" }) }, "Pedir reposição"),
         h("button", { class: "ck-b rev-b", style: d.d === "aceito" ? "background:var(--ok);color:#fff;border-color:var(--ok)" : "", onclick: () => decidir(i.n, d.d === "aceito" ? "" : "aceito") }, "Aceitar")),
         d.d === "reposicao" ? h("label", { class: "pl-data" }, h("span", { text: "Prazo da reposição" }), h("input", { type: "date", value: d.prev || "", onchange: e => decidir(i.n, "reposicao", { prev: e.target.value, obs: d.obs || "" }) })) : null))); }
-  if (aberto) kids.push(tabelaItens(l.itens || [], i => { const c = conf[i.n] || {}; return c.s ? h("span", { class: "pill " + (c.s === "ok" ? "p-ok" : "p-bad"), style: "margin-left:4px", text: c.s === "ok" ? "✓" : "≠ " + (c.rec || "") }) : null; }));
+  if (aberto) kids.push(tabelaItens(l.itens || [], i => { const c = conf[i.n] || {}; return c.s ? h("span", { class: "pill " + (c.s === "ok" ? "p-ok" : "p-warn"), style: "margin-left:4px", text: c.s === "ok" ? "✓" : "½ " + (c.rec || "") }) : null; }));
   kids.push(h("div", { class: "row" },
     !l.enviadaEm ? h("button", { class: "btn", style: "padding:7px 12px;font-size:13px", onclick: async () => { try { await api({ acao: "supSalvarLista", lista: { uid: l.uid, obra: o.id, arquivo: l.arquivo, titulo: l.titulo, tipo: l.tipo, revisao: l.revisao, itens: l.itens, enviar: true } }); toast("Lista enviada ao técnico"); await carregarCentral(); } catch (e) { toast(e.message); } } }, "Enviar ao campo") : null,
-    l.conferidoEm ? h("button", { class: "more", onclick: async () => { try { await api({ acao: "supReabrirConferencia", uid: l.uid }); toast("Conferência reaberta para o técnico"); await carregarCentral(); } catch (e) { toast(e.message); } } }, "Reabrir conferência") : null,
     !l.conferidoEm ? (() => { const bt = h("button", { class: "more", style: "color:var(--bad)" }, "Excluir lista");
       bt.onclick = async () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para excluir"; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Excluir lista"; } }, 4000); return; }
         try { await api({ acao: "supExcluirLista", uid: l.uid }); toast("Lista excluída"); await carregarCentral(); } catch (e) { toast(e.message); } }; return bt; })() : null));
@@ -981,8 +983,8 @@ function cartaoLista(o, l) {
 function pendenciasMateriais() { const out = [];
   for (const o of obras()) { if (encerrada(o)) continue;
     for (const l of (o.listas || [])) { if (!l.conferidoEm) continue; const conf = l.conferencia || {}, an = l.analise || {};
-      for (const i of (l.itens || [])) { const c = conf[i.n]; if (!c || c.s !== "div") continue; const d = an[i.n] || {}; if (d.d === "aceito") continue;
-        const g = { status: "Pendente", parte: "ECTAS", prev: d.prev || "", obs: `${c.mot || "Divergência"}: previsto ${i.qtd} ${i.un || ""}, chegaram ${c.rec}` + (d.d === "reposicao" ? " · reposição pedida" : " · aguardando decisão") + (c.obs ? " · " + c.obs : ""), fotos: [] };
+      for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir") continue; const c = conf[i.n] || {}; if (c.s === "ok") continue; const d = an[i.n] || {}; if (d.d === "aceito") continue;
+        const g = { status: "Pendente", parte: "ECTAS", prev: d.prev || "", obs: `Material faltando: previsto ${i.qtd} ${i.un || ""}` + (c.s === "parcial" ? `, chegaram ${c.rec}` : ", não chegou") + (d.d === "reposicao" ? " · reposição pedida" : " · aguardando decisão") + (c.obs ? " · " + c.obs : ""), fotos: [] };
         out.push({ o, it: { codigo: (l.tipo || "MAT") + "-" + i.n, item: i.desc, categoria: "Materiais · " + (l.titulo || l.arquivo) }, g, venc: !!(g.prev && g.prev < hoje()), mat: true }); } } }
   return out; }
 /* ---------- técnicos: usuários do Diário de Obra ---------- */

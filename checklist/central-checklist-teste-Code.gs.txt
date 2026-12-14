@@ -48,7 +48,7 @@ const COL_ITENS = [["codigo", "Código"], ["categoria", "Categoria"], ["item", "
 const COL_TEC = [["nome", "Nome do técnico"], ["codigo", "Código pessoal"], ["telefone", "Telefone (WhatsApp)"], ["ativo", "Ativo (Sim/Não)"], ["email", "E-mail"]];
 const COL_LISTAS = [["uid", "Código interno"], ["obra", "ID Obra"], ["arquivo", "Arquivo PDF"], ["titulo", "Lista"], ["tipo", "Tipo (LME/LMH)"],
   ["revisao", "Revisão"], ["itens", "Itens (JSON)"], ["pdf", "PDF no Drive (id)"], ["enviadaEm", "Enviada ao campo em"], ["por", "Enviada por"],
-  ["conferencia", "Conferência do técnico (JSON)"], ["conferidoEm", "Conferida em"], ["conferidoPor", "Conferida por"], ["analise", "Decisão do supervisor (JSON)"], ["em", "Atualizado em"]];
+  ["conferencia", "Conferência do técnico (JSON)"], ["conferidoEm", "Conferida em"], ["conferidoPor", "Conferida por"], ["analise", "Decisão do supervisor (JSON)"], ["em", "Atualizado em"], ["envios", "Envios do técnico (JSON)"]];
 const COL_SUP = [["nome", "Nome do supervisor"], ["email", "E-mail"], ["sal", "Sal"], ["hash", "Senha (código, não é a senha)"], ["ativo", "Ativo (Sim/Não)"], ["admin", "Administrador (Sim/Não)"]];
 const DATAS = ["dataVerificacao", "previsaoMob", "dataRealMob", "prev", "concl"];
 const CARIMBO = ["em", "liberadoCampo", "enviadoCampo", "analiseEm", "enviadaEm", "conferidoEm"];
@@ -509,7 +509,7 @@ function listas_() {
   return ler_(abaListas_(), COL_LISTAS).filter(l => l.uid).map(l => {
     const js = (t, p) => { try { return JSON.parse(t || p); } catch (e) { return JSON.parse(p); } };
     return { uid: l.uid, obra: l.obra, arquivo: l.arquivo, titulo: l.titulo, tipo: l.tipo, revisao: l.revisao, itens: js(l.itens, "[]"), pdf: l.pdf ? "s" : "",
-      enviadaEm: l.enviadaEm, por: l.por, conferencia: js(l.conferencia, "{}"), conferidoEm: l.conferidoEm, conferidoPor: l.conferidoPor, analise: js(l.analise, "{}"), em: l.em };
+      enviadaEm: l.enviadaEm, por: l.por, conferencia: js(l.conferencia, "{}"), conferidoEm: l.conferidoEm, conferidoPor: l.conferidoPor, analise: js(l.analise, "{}"), em: l.em, envios: js(l.envios, "[]") };
   });
 }
 function linhaLista_(uid) { return ler_(abaListas_(), COL_LISTAS).filter(l => l.uid === uid)[0] || null; }
@@ -537,7 +537,7 @@ function salvarLista_(n, sup) {
   const o = { uid: uid, obra: obra, arquivo: limpa_(n.arquivo, 150), titulo: limpa_(n.titulo, 150), tipo: limpa_(n.tipo, 10), revisao: limpa_(n.revisao, 30),
     itens: json, pdf: pdf, enviadaEm: n.enviar ? (velho && velho.enviadaEm ? velho.enviadaEm : new Date().toISOString()) : "", por: n.enviar ? sup.nome : "",
     conferencia: velho ? velho.conferencia : "", conferidoEm: velho ? velho.conferidoEm : "", conferidoPor: velho ? velho.conferidoPor : "",
-    analise: velho ? velho.analise : "", em: new Date().toISOString() };
+    analise: velho ? velho.analise : "", em: new Date().toISOString(), envios: velho ? velho.envios : "" };
   gravarLista_(o, velho ? velho._linha : 0);
   if (n.enviar && !(velho && velho.enviadaEm)) {
     const ob = obrasJuntas_().filter(x => x.id === obra)[0];
@@ -561,27 +561,29 @@ function decidirMaterial_(b, sup) {
   l.analise = JSON.stringify(a); l.em = new Date().toISOString(); gravarLista_(l, l._linha);
   return { ok: true };
 }
+// conferência item a item: "ok" = chegou completo, "parcial" = chegou parte (rec), vazio = não chegou.
+// O técnico pode enviar o que falta quantas vezes precisar, conforme o material chega.
 function salvarConferencia_(b, tec, minhas) {
   const l = linhaLista_(String(b.uid || "")); if (!l) return { ok: false, erro: "Lista não encontrada." };
   if (!minhas[l.obra]) return { ok: false, erro: "Lista de outra obra." };
   if (!l.enviadaEm) return { ok: false, erro: "Esta lista ainda não foi enviada ao campo." };
-  if (l.conferidoEm) return { ok: false, erro: "Conferência já enviada ao supervisor." };
   let atual = {}; try { atual = JSON.parse(l.conferencia || "{}"); } catch (e) { }
   const c = b.conferencia || {};
   Object.keys(c).slice(0, 400).forEach(k => { const v = c[k] || {};
-    atual[limpa_(k, 10)] = { s: v.s === "ok" ? "ok" : v.s === "div" ? "div" : "", rec: v.rec === undefined ? "" : limpa_(v.rec, 12), mot: limpa_(v.mot, 20), obs: limpa_(v.obs, 300),
+    const st = v.s === "ok" ? "ok" : (v.s === "parcial" || v.s === "div") ? "parcial" : "";
+    atual[limpa_(k, 10)] = { s: st, rec: st === "parcial" && v.rec !== undefined ? limpa_(v.rec, 12) : "", mot: limpa_(v.mot, 20), obs: limpa_(v.obs, 300),
       fotos: (v.fotos || []).filter(f => String(f).indexOf("d:") === 0).slice(0, 6) }; });
   l.conferencia = JSON.stringify(atual);
   if (b.enviar) {
     let itens = []; try { itens = JSON.parse(l.itens || "[]"); } catch (e) { }
     const vale = itens.filter(i => i.cor !== "excluido" && i.cor !== "definir");
-    const falta = vale.filter(i => !(atual[i.n] && atual[i.n].s)).length;
-    if (falta) return { ok: false, erro: "Faltam " + falta + " item(ns) sem conferir." };
-    l.conferidoEm = new Date().toISOString(); l.conferidoPor = tec.nome;
-    const div = vale.filter(i => atual[i.n].s === "div").length;
+    const ok = vale.filter(i => atual[i.n] && atual[i.n].s === "ok").length, falta = vale.length - ok;
+    let env = []; try { env = JSON.parse(l.envios || "[]"); } catch (e) { }
+    env.push({ em: new Date().toISOString(), por: tec.nome, ok: ok, falta: falta, obs: limpa_(b.obs, 300) }); env = env.slice(-30);
+    l.envios = JSON.stringify(env); l.conferidoEm = new Date().toISOString(); l.conferidoPor = tec.nome;
     const ob = obrasJuntas_().filter(x => x.id === l.obra)[0] || { id: l.obra };
-    email_(emailsSupervisores_(), "Lista de materiais conferida: " + l.obra, [esc_(tec.nome) + " conferiu a lista " + esc_(l.titulo || l.arquivo) + " da obra " + nomeObra_(ob) + ".",
-      (vale.length - div) + " item(ns) conferem · " + div + " divergência(s)."], APP_SUPERVISOR);
+    email_(emailsSupervisores_(), (falta ? "Faltam " + falta + " itens de material: " : "Material completo: ") + l.obra,
+      [esc_(tec.nome) + " conferiu a lista " + esc_(l.titulo || l.arquivo) + " da obra " + nomeObra_(ob) + ".", ok + " de " + vale.length + " itens chegaram · " + falta + " faltando."] .concat(b.obs ? ["Observação: " + esc_(b.obs)] : []), APP_SUPERVISOR);
   }
   l.em = new Date().toISOString(); gravarLista_(l, l._linha);
   return { ok: true };

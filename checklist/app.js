@@ -340,7 +340,7 @@ function telaObra(id) {
   if (ag.fim) kids.push(h("div", { class: "notice" + (hj >= ag.fim && !enviado(o) ? " erro" : ""), text: hj >= ag.fim && !enviado(o)
     ? `Último dia na obra pela Agenda (${fmt(ag.fim)}). Faça a verificação final antes de sair.` : `Equipe na obra pela Agenda: ${fmt(ag.ini)} a ${fmt(ag.fim)}.` }));
   if (listas.length) kids.push(h("div", { class: "chips abas", role: "tablist" },
-    [["verif", "Verificação final" + (enviado(o) ? " ✓" : "")], ["mat", "Materiais " + listas.filter(l => l.conferidoEm).length + "/" + listas.length]].map(([k, t]) =>
+    [["verif", "Verificação final" + (enviado(o) ? " ✓" : "")], ["mat", "Materiais · " + listas.reduce((t, l) => t + itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").length, 0) + " faltando"]].map(([k, t]) =>
       h("button", { class: "chip", role: "tab", "aria-selected": String(UI.abaObra === k), "aria-pressed": String(UI.abaObra === k), onclick: () => { UI.abaObra = k; render(); scrollTo(0, 0); } }, t))));
   if (UI.abaObra === "mat" && listas.length) { kids.push(...telaMateriais(o, listas)); $("#main").replaceChildren(...kids); return; }
   if (!planejamento(o).liberada) { kids.push(h("div", { class: "card vazio" }, h("h2", { text: "Aguardando a autorização do supervisor" }),
@@ -439,63 +439,72 @@ function problema(o, it, r, key) {
     h("label", { class: "f" }, "O que falta? (opcional)", h("textarea", { id: "ob-" + base, placeholder: "Escreva ou toque no microfone do teclado para ditar", onchange: e => salvar({ obs: e.target.value }) }, r.obs || "")),
     h("button", { class: "btn sec", type: "button", onclick: () => { UI.abertos.delete(key); render(); } }, "Salvar problema")); }
 
-/* ---------- listas de materiais: conferência no celular ---------- */
-const MOTIVOS = ["Falta", "Sobra", "Avariado"];
-const confDe = (l, n) => ({ ...((l.conferencia || {})[n] || {}), ...(((P.mat || {})[l.uid] || {})[n] || {}) });
+const nomeLista = l => { const t = String(l.titulo || l.arquivo || "Lista").replace(/^LISTA\s+(DE\s+)?(MATERIAL|MATERIAIS)?\s*[-–]?\s*/i, "").replace(/^LISTA\s+/i, "").trim().toLowerCase(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : "Lista"; };
+/* ---------- listas de materiais: check item a item; o que falta vai ao supervisor a qualquer momento ---------- */
+const confDe = (l, n) => { const v = { ...((l.conferencia || {})[n] || {}), ...(((P.mat || {})[l.uid] || {})[n] || {}) }; if (v.s === "div") v.s = "parcial"; return v; };
 const itensConferir = l => (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir");
 const numQtd = q => { const x = parseFloat(String(q || "").replace(",", ".")); return isNaN(x) ? 0 : x; };
+const fmtQ = x => String(+(+x).toFixed(2)).replace(".", ",");
 function marcarMat(l, n, patch) {
-  if (l.conferidoEm) { toast("Conferência já enviada ao supervisor."); return; }
   P.mat = P.mat || {}; const atual = confDe(l, n);
   (P.mat[l.uid] = P.mat[l.uid] || {})[n] = { ...atual, ...patch }; salvarP(); render(); agendarSync(); }
+function faltandoDe(l) {
+  return itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").map(i => { const c = confDe(l, i.n), prev = numQtd(i.qtd), rec = c.s === "parcial" ? numQtd(c.rec) : 0;
+    return { i, rec, falta: Math.max(0, prev - rec), parcial: c.s === "parcial" }; }); }
 function telaMateriais(o, listas) {
-  const out = [h("p", { class: "meta", style: "margin:0", text: "Listas da engenharia, lidas do PDF. Confira a quantidade que chegou: ✓ se bate, ≠ se falta, sobra ou chegou avariado." })];
-  for (const l of listas) {
-    const vale = itensConferir(l), fora = (l.itens || []).length - vale.length;
-    const conf = vale.filter(i => confDe(l, i.n).s), div = vale.filter(i => confDe(l, i.n).s === "div");
-    const chave = "mat|" + l.uid, aberta = !l.conferidoEm || UI.abertos.has(chave);
-    const card = h("section", { class: "card parte" },
-      h("div", { class: "row" }, h("div", { class: "grow" }, h("b", { style: "font-size:15px", text: l.titulo || l.arquivo }),
-          h("div", { class: "meta", text: [l.tipo, l.revisao ? "rev. " + l.revisao : "", l.conferidoEm ? "conferida em " + dataHora(l.conferidoEm) : `${conf.length} de ${vale.length} itens`, div.length ? `${div.length} divergência(s)` : ""].filter(Boolean).join(" · ") })),
-        l.pdf ? h("button", { class: "more", onclick: () => abrirPdfLista(l) }, "PDF ›") : null));
-    if (fora) card.append(h("div", { class: "meta", style: "background:var(--surface2);border-radius:8px;padding:6px 9px", text: `${fora} item(ns) fora da conferência: excluído(s) ou a definir pela engenharia.` }));
-    if (aberta) for (const i of vale) card.append(linhaMat(l, i));
-    if (!l.conferidoEm) {
-      const livres = vale.filter(i => !confDe(l, i.n).s);
-      card.append(h("button", { class: "btn" + (livres.length ? "" : " sec"), disabled: livres.length ? null : true, onclick: () => {
-        P.mat = P.mat || {}; const m = P.mat[l.uid] = P.mat[l.uid] || {}; livres.forEach(i => m[i.n] = { ...confDe(l, i.n), s: "ok" }); salvarP(); render(); agendarSync(); } }, livres.length ? "✓ Todo o resto confere" : "Lista conferida"));
-      const bt = h("button", { class: "btn", style: "background:var(--marinho)", disabled: livres.length || UI.enviandoMat ? true : null }, livres.length ? `Faltam ${livres.length} itens` : "Enviar conferência ao supervisor");
-      bt.onclick = async () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para confirmar"; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Enviar conferência ao supervisor"; } }, 4000); return; }
-        UI.enviandoMat = true; render();
-        try { await sincronizar(); await api({ acao: "salvarConferencia", uid: l.uid, conferencia: (P.mat || {})[l.uid] || {}, enviar: true }); delete P.mat[l.uid]; salvarP(); toast("Conferência enviada ao supervisor"); await sincronizar(); }
-        catch (e) { toast(e.message && e.message !== "Failed to fetch" ? e.message : "Sem conexão. Tente de novo."); }
-        finally { UI.enviandoMat = false; render(); } };
-      card.append(bt);
-    } else card.append(h("button", { class: "more", onclick: () => { aberta ? UI.abertos.delete(chave) : UI.abertos.add(chave); render(); } }, aberta ? "Fechar itens" : "Ver itens conferidos"));
-    out.push(card);
-  }
+  UI.matLista = listas.some(l => l.uid === UI.matLista) ? UI.matLista : listas[0].uid; UI.matFiltro = UI.matFiltro || "todos";
+  const l = listas.find(x => x.uid === UI.matLista), vale = itensConferir(l), fora = (l.itens || []).length - vale.length;
+  const ok = vale.filter(i => confDe(l, i.n).s === "ok").length, falt = vale.length - ok, env = (l.envios || []).slice(-1)[0];
+  const out = [];
+  if (listas.length > 1) out.push(h("div", { class: "chips abas" }, listas.map(x => { const v = itensConferir(x), k = v.filter(i => confDe(x, i.n).s === "ok").length;
+    return h("button", { class: "chip", "aria-pressed": String(x.uid === l.uid), onclick: () => { UI.matLista = x.uid; UI.matFiltro = "todos"; render(); scrollTo(0, 0); } }, `${nomeLista(x)} ${k}/${v.length}`); })));
+  out.push(h("section", { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
+    h("div", { class: "row" }, h("div", { class: "grow" }, h("b", { style: "font-size:15px", text: nomeLista(l) }), h("div", { class: "meta", text: [l.tipo, l.revisao ? "rev. " + l.revisao : ""].filter(Boolean).join(" · ") })),
+      l.pdf ? h("button", { class: "more", onclick: () => abrirPdfLista(l) }, "PDF ›") : null),
+    h("div", { class: "prog" }, h("i", { style: `width:${Math.round(ok / (vale.length || 1) * 100)}%` })),
+    h("div", { class: "meta", text: `${ok} de ${vale.length} conferidos · ${falt} faltando` })));
+  if (env) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
+  out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
+  out.push(h("div", { class: "chips" }, [["todos", "Todos"], ["falt", "Faltando " + falt], ["ok", "Conferidos " + ok]].map(([k, t]) =>
+    h("button", { class: "chip", "aria-pressed": String(UI.matFiltro === k), onclick: () => { UI.matFiltro = k; render(); } }, t))));
+  let lista = vale; if (UI.matFiltro === "falt") lista = vale.filter(i => confDe(l, i.n).s !== "ok"); if (UI.matFiltro === "ok") lista = vale.filter(i => confDe(l, i.n).s === "ok");
+  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => linhaMat(l, i)) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
+  out.push(card);
+  if (fora) out.push(h("p", { class: "meta", style: "margin:0", text: `${fora} item(ns) fora da conferência: excluído(s) ou a definir pela engenharia.` }));
+  out.push(h("button", { class: "btn wa", style: "min-height:52px", disabled: UI.enviandoMat ? true : null, onclick: () => folhaEnvioMat(l) },
+    UI.enviandoMat ? "Enviando…" : (env ? "Enviar atualização ao supervisor · " : "Enviar o que falta ao supervisor · ") + falt));
   return out; }
 function linhaMat(l, i) {
-  const c = confDe(l, i.n), s = c.s || "", so = !!l.conferidoEm, prev = numQtd(i.qtd), rec = c.rec === undefined || c.rec === "" ? prev : numQtd(c.rec);
+  const c = confDe(l, i.n), s = c.s || "", prev = numQtd(i.qtd), rec = s === "parcial" ? numQtd(c.rec) : 0, chave = "parc|" + l.uid + "|" + i.n, aberto = s === "parcial" && UI.abertos.has(chave);
   const etq = i.cor === "novo" ? h("span", { class: "etq etq-novo", text: "Novo" }) : i.cor === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : null;
-  const linha = h("div", { class: "it-linha" },
-    h("div", { class: "it-txt" }, h("span", {}, etq, i.desc), h("div", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, "previsto " + i.qtd + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : "")].filter(Boolean).join(" · ") })),
-    h("button", { class: "it-b it-ok", disabled: so || null, "aria-pressed": String(s === "ok"), "aria-label": "Confere", onclick: () => marcarMat(l, i.n, { s: s === "ok" ? "" : "ok" }) }, "✓"),
-    h("button", { class: "it-b it-prob", disabled: so || null, "aria-pressed": String(s === "div"), "aria-label": "Divergência", onclick: () => marcarMat(l, i.n, s === "div" ? { s: "" } : { s: "div", rec: c.rec === undefined || c.rec === "" ? i.qtd : c.rec, mot: c.mot || "Falta" }) }, "≠"));
-  if (s === "div") {
-    const mot = c.mot || "Falta";
-    const resumo = mot === "Avariado" ? `${rec} de ${prev} chegaram, com avaria` : rec < prev ? `faltam ${+(prev - rec).toFixed(2)} ${i.un || ""}` : rec > prev ? `sobraram ${+(rec - prev).toFixed(2)} ${i.un || ""}` : "quantidade certa";
-    linha.append(so ? h("div", { class: "conf-extra meta", text: `${mot}: chegaram ${rec} ${i.un || ""} · ${resumo}` + (c.obs ? " · " + c.obs : "") }) :
-      h("div", { class: "conf-extra prob-box" },
-        h("div", { class: "row", style: "gap:8px" }, h("span", { class: "grow f-lbl", text: "Chegou" }),
-          h("button", { class: "it-b", onclick: () => marcarMat(l, i.n, { rec: String(Math.max(0, rec - 1)) }) }, "−"),
-          h("input", { type: "number", inputmode: "decimal", value: String(rec), style: "width:80px;text-align:center", onchange: e => marcarMat(l, i.n, { rec: e.target.value }) }),
-          h("button", { class: "it-b", onclick: () => marcarMat(l, i.n, { rec: String(rec + 1) }) }, "+")),
-        h("div", { class: "pend-partes" }, MOTIVOS.map(m => h("button", { type: "button", class: "chip", "aria-pressed": String(mot === m), onclick: () => marcarMat(l, i.n, { mot: m }) }, m))),
-        h("div", { class: "meta", text: resumo }),
-        h("input", { class: "busca", placeholder: "Observação (opcional)", value: c.obs || "", onchange: e => marcarMat(l, i.n, { obs: e.target.value }) })));
-  }
-  return linha; }
+  const box = h("button", { class: "mat-box mat-" + (s || "nada"), "aria-label": "Chegou completo", "aria-pressed": String(s === "ok"),
+    onclick: () => { UI.abertos.delete(chave); marcarMat(l, i.n, s === "ok" ? { s: "", rec: "" } : { s: "ok", rec: "" }); } }, s === "ok" ? "✓" : s === "parcial" ? "½" : "");
+  const parc = h("button", { class: "more", style: "align-self:flex-start;padding-top:6px;color:" + (s === "parcial" ? "#8A5A00" : "var(--azul)") ,
+    onclick: () => { if (s === "parcial") { aberto ? UI.abertos.delete(chave) : UI.abertos.add(chave); render(); } else { UI.abertos.add(chave); marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, Math.ceil(prev) - 1)) }); } } },
+    s === "parcial" ? (aberto ? "fechar" : `${fmtQ(rec)}/${i.qtd}`) : s === "ok" ? "" : "parcial");
+  const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
+    h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : "")].filter(Boolean).join(" · ") }));
+  if (aberto) txt.append(h("div", { class: "mat-parc" }, h("span", { class: "grow", text: "Chegaram" }),
+    h("button", { class: "it-b", onclick: () => marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, rec - 1)) }) }, "−"),
+    h("input", { type: "number", inputmode: "decimal", value: fmtQ(rec).replace(",", "."), style: "width:70px;text-align:center", onchange: e => { const r = numQtd(e.target.value); if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }),
+    h("span", { class: "meta", text: "de " + i.qtd }),
+    h("button", { class: "it-b", onclick: () => { const r = rec + 1; if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }, "+")));
+  return h("div", { class: "mat-linha" }, box, txt, parc); }
+function folhaEnvioMat(l) {
+  const f = faltandoDe(l), vale = itensConferir(l);
+  const obs = h("textarea", { placeholder: "Observação (opcional) · pode ditar pelo microfone do teclado", style: "min-height:60px" });
+  const fundo = h("div", { class: "mat-folha-fundo", onclick: e => { if (e.target === fundo) fundo.remove(); } },
+    h("div", { class: "mat-folha" },
+      h("b", { style: "font-size:16px", text: "Enviar ao supervisor" }),
+      h("span", { class: "meta", text: f.length ? `${vale.length - f.length} de ${vale.length} itens chegaram. Estes ${f.length} vão para o supervisor como pendência de material:` : `Todos os ${vale.length} itens chegaram. O supervisor recebe a lista completa.` }),
+      f.length ? h("div", { class: "mat-falt" }, f.map(x => h("div", {}, h("span", { class: "grow", text: x.i.desc }), h("b", { text: `faltam ${fmtQ(x.falta)} ${x.i.un || ""}` + (x.parcial ? ` (chegaram ${fmtQ(x.rec)})` : "") })))) : null,
+      obs,
+      h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn sec", style: "flex:0 0 auto", onclick: () => fundo.remove() }, "Voltar"),
+        h("button", { class: "btn wa", style: "flex:1", onclick: async () => { fundo.remove(); UI.enviandoMat = true; render();
+          try { await sincronizar(); await api({ acao: "salvarConferencia", uid: l.uid, conferencia: (P.mat || {})[l.uid] || {}, enviar: true, obs: obs.value.trim() }); if (P.mat) delete P.mat[l.uid]; salvarP(); toast("Enviado ao supervisor"); await sincronizar(); }
+          catch (e) { toast(e.message && !/fetch/i.test(e.message) ? e.message : "Sem conexão. A conferência fica guardada; envie de novo quando tiver sinal."); }
+          finally { UI.enviandoMat = false; render(); } } }, "Enviar agora"))));
+  document.body.append(fundo); }
 async function abrirPdfLista(l) {
   if (!navigator.onLine) { toast("Sem internet para abrir o PDF."); return; }
   toast("Abrindo o PDF…");
