@@ -29,8 +29,8 @@ const REVALIDAR_MIN = 15;   // de quanto em quanto tempo a sessão é conferida 
 
 /* ---------- abas da planilha ---------- */
 const T = {
-  ferramentas: { aba: "Ferramentas", cols: ["id", "item", "descricao", "qtd", "grupo", "ativa", "foto", "exige_foto", "qtd_kits"],
-    tit: ["ID", "Item", "Descrição", "Qtd fixa", "Grupo (permanente, almox ou individual)", "Ativa", "Foto de cadastro (arquivo)", "Exige foto na conferência", "Quantidade por kit (dados)"] },
+  ferramentas: { aba: "Ferramentas", cols: ["id", "item", "descricao", "qtd", "grupo", "ativa", "foto", "exige_foto", "qtd_kits", "valor"],
+    tit: ["ID", "Item", "Descrição", "Qtd fixa", "Grupo (permanente, almox ou individual)", "Ativa", "Foto de cadastro (arquivo)", "Exige foto na conferência", "Quantidade por kit (dados)", "Valor unitário (R$)"] },
   kits: { aba: "Kits", cols: ["id", "nome", "responsavel", "local", "tecnicos", "ordem", "ativo"],
     tit: ["ID", "Kit", "Responsável", "Local / equipe", "Técnicos autorizados (logins; vazio = ninguém)", "Ordem", "Ativo"] },
   pecas: { aba: "Peças", cols: ["codigo", "ferramenta", "kit", "situacao", "criado_em", "obs", "foto", "patrimonio"],
@@ -43,14 +43,14 @@ const T = {
       "Etiquetas lidas", "Etiquetas esperadas", "Pendências", "Observações", "Itens (dados)", "Peças (dados)", "Peças de outro kit",
       "Assinatura (arquivo)", "Situação", "Comentário do supervisor", "Revisada em", "Fotos da conferência (dados)"] },
   oc: { aba: "Ocorrências", cols: ["uid", "recebido_em", "criado_em", "kit", "kit_nome", "tipo", "ferramenta", "ferramenta_desc", "codigo",
-      "qtd", "descricao", "tecnico", "login", "foto", "status", "comentario", "atualizado_em"],
+      "qtd", "descricao", "tecnico", "login", "foto", "status", "comentario", "atualizado_em", "destino", "prazo"],
     tit: ["Código interno", "Recebida em", "Feita em", "ID kit", "Kit", "Tipo", "ID ferramenta", "Ferramenta", "Código da peça",
-      "Quantidade", "Descrição", "Técnico", "Usuário", "Foto (arquivo)", "Situação", "Providência do supervisor", "Atualizada em"] },
+      "Quantidade", "Descrição", "Técnico", "Usuário", "Foto (arquivo)", "Situação", "Providência do supervisor", "Atualizada em", "Destino (compra, cobrar, baixa, reposicao)", "Prazo da providência"] },
   ent: { aba: "Entregas", cols: ["uid", "kit", "kit_nome", "login", "tecnico", "local", "prazo", "obs", "pendencias", "status", "entregue_em", "entregue_por",
-      "recebido_em", "conf_receb", "devolvido_em", "conf_dev", "fechado_em", "fechamento"],
+      "recebido_em", "conf_receb", "devolvido_em", "conf_dev", "fechado_em", "fechamento", "termo"],
     tit: ["Código interno", "ID kit", "Kit", "Usuário do técnico", "Técnico", "Obra / local", "Devolver até", "Observação", "Pendências conhecidas na entrega (dados)",
       "Situação (aguardando, com_tecnico, devolucao, fechada, cancelada)", "Entregue em", "Entregue por", "Recebido pelo técnico em", "Conferência de recebimento",
-      "Devolvido em", "Conferência de devolução", "Recebido de volta em", "Recebimento da devolução (dados)"] },
+      "Devolvido em", "Conferência de devolução", "Recebido de volta em", "Recebimento da devolução (dados)", "Termo de responsabilidade (PDF)"] },
   sit: { aba: "Situação das peças", cols: ["uid", "em", "codigo", "ferramenta", "situacao_antes", "situacao", "obs", "foto"],
     tit: ["Código interno", "Registrada em", "Código da peça", "ID ferramenta", "Situação anterior", "Nova situação", "Observação", "Foto do estado (arquivo)"] }
 };
@@ -143,7 +143,8 @@ function salvarArquivo_(b64, tipo, nome) {
 function ferramentas_() {
   return ler_("ferramentas").map(f => ({ id: String(f.id).trim(), item: f.item === "" ? null : Number(f.item), desc: String(f.descricao),
     qtd: Number(f.qtd) || 0, grupo: String(f.grupo || "permanente").trim().toLowerCase(), ativa: !/^n/i.test(String(f.ativa)),
-    foto: String(f.foto || ""), exigeFoto: /^s/i.test(String(f.exige_foto || "")), qtdKits: jsonLer_(f.qtd_kits, null) }));
+    foto: String(f.foto || ""), exigeFoto: /^s/i.test(String(f.exige_foto || "")), qtdKits: jsonLer_(f.qtd_kits, null),
+    valor: Number(String(f.valor || "").replace(",", ".")) || 0 }));
 }
 function kits_() {
   return ler_("kits").map(k => ({ id: String(k.id).trim(), nome: String(k.nome), responsavel: String(k.responsavel || ""), local: String(k.local || ""),
@@ -166,7 +167,8 @@ function oc_(o) {
   return { uid: String(o.uid), recebido_em: String(o.recebido_em), criado_em: String(o.criado_em), kit: String(o.kit), kit_nome: String(o.kit_nome),
     tipo: String(o.tipo), ferramenta: String(o.ferramenta), ferramenta_desc: String(o.ferramenta_desc), codigo: String(o.codigo || ""),
     qtd: Number(o.qtd) || 1, descricao: String(o.descricao || ""), tecnico: String(o.tecnico), login: String(o.login), foto: String(o.foto || ""),
-    status: String(o.status || "aberta"), comentario: String(o.comentario || ""), atualizado_em: String(o.atualizado_em || "") };
+    status: String(o.status || "aberta"), comentario: String(o.comentario || ""), atualizado_em: String(o.atualizado_em || ""),
+    destino: String(o.destino || ""), prazo: String(o.prazo || "") };
 }
 // acesso só com autorização do supervisor: o técnico precisa estar cadastrado no kit (lista vazia = ninguém)
 const kitPermitido_ = (k, u) => !!k && k.ativo && k.tecnicos.indexOf(String(u.login).toLowerCase()) >= 0;
@@ -492,6 +494,8 @@ function acaoSupervisor_(b) {
       case "entregaCancelar": return entregaCancelar_(b);
       case "entregaFechar": return entregaFechar_(b);
       case "inventarioSalvar": return inventarioSalvar_(b);
+      case "termoSalvar": return termoSalvar_(b);
+      case "resumoTeste": return resumoSemanal(true);
       case "kitFerramentaRemover": return kitFerramentaRemover_(b);
       case "kitFerramentaQtd": return kitFerramentaQtd_(b);
       case "pecaSalvar": return pecaSalvar_(b.peca || {});
@@ -512,7 +516,7 @@ function acaoSupervisor_(b) {
 }
 
 function listar_(est, usuariosDiario) {
-  try { garantirGatilhoBackup_(); } catch (e) { }
+  try { garantirGatilhoBackup_(); garantirGatilhoResumo_(); } catch (e) { }
   return { ok: true, senhaInfo: est, senhaUnica: true, prazo: PRAZO_CONFERENCIA, planilha: planilha_().getUrl(),
     ferramentas: ferramentas_(), kits: kits_(), pecas: pecas_(), tecnicos: usuariosDiario || [],
     conferencias: ler_("conf").map(conf_), ocorrencias: ler_("oc").map(oc_), config: config_(),
@@ -534,6 +538,8 @@ function atualizarOc_(b) {
   if (!o) return { ok: false, erro: "Ocorrência não encontrada." };
   if (["aberta", "andamento", "resolvida"].indexOf(b.status) < 0) return { ok: false, erro: "Situação inválida." };
   o.status = b.status; o.comentario = limpa_(b.comentario, 1000); o.atualizado_em = agora_();
+  if (b.destino !== undefined) o.destino = ["", "compra", "cobrar", "baixa", "reposicao"].indexOf(String(b.destino)) >= 0 ? String(b.destino) : "";
+  if (b.prazo !== undefined) o.prazo = /^\d{4}-\d{2}-\d{2}$/.test(String(b.prazo)) ? String(b.prazo) : "";
   gravar_("oc", o, o._linha);
   return { ok: true };
 }
@@ -558,7 +564,8 @@ function ferramentaSalvar_(f) {
   const exige = f.exigeFoto === undefined ? (atual ? String(atual.exige_foto || "") : "") : (f.exigeFoto ? "Sim" : "");
   gravar_("ferramentas", { id: id, item: f.item === "" || f.item == null ? "" : Number(f.item), descricao: desc, qtd: Math.max(0, Number(f.qtd) || 0),
     grupo: grupo, ativa: f.ativa === false ? "Não" : "Sim", foto: atual ? String(atual.foto || "") : "", exige_foto: exige,
-    qtd_kits: atual ? String(atual.qtd_kits || "") : "" }, atual ? atual._linha : 0);
+    qtd_kits: atual ? String(atual.qtd_kits || "") : "",
+    valor: f.valor === undefined ? (atual ? String(atual.valor || "") : "") : (Number(String(f.valor).replace(",", ".")) > 0 ? String(Math.round(Number(String(f.valor).replace(",", ".")) * 100) / 100) : "") }, atual ? atual._linha : 0);
   return { ok: true, id: id };
 }
 function ferramentaExcluir_(id) {
@@ -676,7 +683,7 @@ function ent_(x) {
     local: String(x.local || ""), prazo: String(x.prazo || ""), obs: String(x.obs || ""), pendencias: jsonLer_(x.pendencias, []),
     status: String(x.status || ""), entregue_em: String(x.entregue_em || ""), entregue_por: String(x.entregue_por || ""),
     recebido_em: String(x.recebido_em || ""), conf_receb: String(x.conf_receb || ""), devolvido_em: String(x.devolvido_em || ""),
-    conf_dev: String(x.conf_dev || ""), fechado_em: String(x.fechado_em || ""), fechamento: jsonLer_(x.fechamento, null) };
+    conf_dev: String(x.conf_dev || ""), fechado_em: String(x.fechado_em || ""), fechamento: jsonLer_(x.fechamento, null), termo: String(x.termo || "") };
 }
 // entrega em andamento do kit (a mais recente), ou null
 function entAberta_(kitId, linhas) {
@@ -1027,6 +1034,64 @@ function regravar_(t, linhas) {
     const v = x == null ? "" : x; return typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v; })));
 }
 
+/* ---------- termo de responsabilidade em PDF (gerado no painel, guardado no Drive) ---------- */
+function termoSalvar_(b) {
+  const e = ler_("ent").find(x => String(x.uid) === String(b.uid));
+  if (!e) return { ok: false, erro: "Entrega não encontrada." };
+  if (!b.pdf || String(b.pdf).length > 12e6) return { ok: false, erro: "PDF inválido." };
+  const nome = "Termo " + e.kit_nome + " " + e.tecnico + " " + String(e.recebido_em || e.entregue_em).slice(0, 10) + ".pdf";
+  const id = salvarArquivo_(b.pdf, "application/pdf", nome);
+  if (e.termo) { try { DriveApp.getFileById(String(e.termo)).setTrashed(true); } catch (x) { } }
+  e.termo = id; gravar_("ent", e, e._linha);
+  let url = ""; try { url = DriveApp.getFileById(id).getUrl(); } catch (x) { }
+  return { ok: true, termo: id, url: url };
+}
+
+/* ---------- resumo semanal por e-mail (segunda de manhã) ---------- */
+function garantirGatilhoResumo_() {
+  const tem = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === "resumoSemanal");
+  if (!prop_("EMAILS_AVISO")) { ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === "resumoSemanal") ScriptApp.deleteTrigger(t); }); return; }
+  if (!tem) ScriptApp.newTrigger("resumoSemanal").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).inTimezone(TZ).create();
+}
+function resumoSemanal(teste) {
+  const emails = prop_("EMAILS_AVISO");
+  if (!emails) return { ok: false, erro: "Cadastre pelo menos um e-mail para o aviso." };
+  const esc = t => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const brl = v => "R$ " + Number(v || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const hoje = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"), semana = Date.now() - 7 * 864e5;
+  const kits = kits_().filter(k => k.ativo), ents = ler_("ent").map(ent_), confs = ler_("conf").map(conf_), fs = ferramentas_();
+  const ocs = ler_("oc").map(oc_), abertas = ocs.filter(o => o.status !== "resolvida");
+  const ultConf = ultimasConf_(), valor = id => (fs.find(f => f.id === id) || {}).valor || 0;
+  const lin = kits.map(k => {
+    const e = ents.filter(x => x.kit === k.id && ENT_ABERTAS.indexOf(x.status) >= 0).sort((a, b) => b.entregue_em.localeCompare(a.entregue_em))[0];
+    const u = ultConf[k.id], dias = u ? Math.floor((Date.now() - new Date(u).getTime()) / 864e5) : null;
+    const sit = !e ? "Disponível" : e.status === "aguardando" ? "Aguardando recebimento por " + e.tecnico : e.status === "com_tecnico" ? "Com " + e.tecnico : "Devolução de " + e.tecnico + " a receber";
+    return { k: k, e: e, sit: sit, dias: dias, vencida: e && e.status === "com_tecnico" && (dias == null || dias > PRAZO_CONFERENCIA), prazoVencido: e && e.prazo && e.prazo < hoje && e.status === "com_tecnico" };
+  });
+  const custoAberto = abertas.reduce((s, o) => s + valor(o.ferramenta) * (Number(o.qtd) || 1), 0);
+  const novas = ocs.filter(o => new Date(o.criado_em).getTime() >= semana);
+  const confSem = confs.filter(c => new Date(c.criado_em).getTime() >= semana);
+  const atrasadas = abertas.filter(o => o.prazo && o.prazo < hoje);
+  let html = '<div style="font-family:Arial,sans-serif;color:#1D1D1B;max-width:680px">' +
+    '<div style="background:#002B49;color:#fff;padding:14px 18px;font-size:18px;font-weight:bold">Controle de Ferramentas ECTAS · resumo da semana</div>' +
+    '<div style="height:4px;background:linear-gradient(90deg,#66D3CD 33%,#0073A8 33% 66%,#002B49 66%)"></div>' +
+    '<p style="font-size:15px">Semana até <b>' + Utilities.formatDate(new Date(), TZ, "dd/MM/yyyy") + '</b>' + (teste === true ? " (e-mail de teste)" : "") + '</p>' +
+    '<h3 style="color:#0073A8;margin:16px 0 6px">Onde está cada kit</h3><table style="border-collapse:collapse;width:100%;font-size:14px">' +
+    lin.map(x => '<tr><td style="padding:4px 8px;border-bottom:1px solid #ddd"><b>' + esc(x.k.nome) + '</b></td><td style="padding:4px 8px;border-bottom:1px solid #ddd">' + esc(x.sit) +
+      (x.vencida ? ' · <span style="color:#B42318">periódica vencida</span>' : '') + (x.prazoVencido ? ' · <span style="color:#B42318">devolução atrasada</span>' : '') + '</td></tr>').join("") + '</table>' +
+    '<h3 style="color:#0073A8;margin:16px 0 6px">Na semana</h3><ul>' +
+    '<li><b>' + confSem.filter(c => c.tipo === "Retirada do kit").length + '</b> retirada(s), <b>' + confSem.filter(c => c.tipo === "Devolução do kit").length + '</b> devolução(ões), <b>' + confSem.filter(c => c.tipo === "Conferência periódica").length + '</b> conferência(s) periódica(s), <b>' + confSem.filter(c => c.tipo === "Inventário do supervisor").length + '</b> inventário(s)</li>' +
+    '<li><b>' + novas.length + '</b> ocorrência(s) nova(s)</li></ul>' +
+    '<h3 style="color:#B54708;margin:16px 0 6px">Faltas e ocorrências em aberto: ' + abertas.length + '</h3><ul>' +
+    '<li>Para comprar: <b>' + abertas.filter(o => o.destino === "compra").length + '</b> · cobrar do técnico: <b>' + abertas.filter(o => o.destino === "cobrar").length + '</b> · sem providência definida: <b>' + abertas.filter(o => !o.destino).length + '</b></li>' +
+    (atrasadas.length ? '<li style="color:#B42318">Com prazo vencido: <b>' + atrasadas.length + '</b></li>' : '') +
+    (custoAberto ? '<li>Valor estimado do que está em aberto: <b>' + brl(custoAberto) + '</b></li>' : '') + '</ul>' +
+    '<p style="margin-top:18px"><a href="' + PAINEL_URL + '" style="color:#0073A8">Abrir o Painel do Supervisor</a></p>' +
+    '<p style="font-size:12px;color:#606060">Resumo automático toda segunda-feira às 7h, para os mesmos e-mails do aviso diário.</p></div>';
+  MailApp.sendEmail({ to: emails, subject: (teste === true ? "[Teste] " : "") + "Ferramentas: resumo da semana · " + abertas.length + " em aberto", htmlBody: html, name: "Controle de Ferramentas ECTAS" });
+  return { ok: true, enviado: emails };
+}
+
 /* ---------- configurações, aviso diário e cópia de segurança ---------- */
 function config_() {
   const pr = PropertiesService.getScriptProperties();
@@ -1042,6 +1107,7 @@ function salvarConfig_(c) {
   pr.setProperty("HORA_AVISO", String(hora));
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === "emailDiario") ScriptApp.deleteTrigger(t); });
   if (emails.length) ScriptApp.newTrigger("emailDiario").timeBased().atHour(hora).nearMinute(0).everyDays(1).inTimezone(TZ).create();
+  garantirGatilhoResumo_();
   return { ok: true, config: config_() };
 }
 function backupSemanal() {
