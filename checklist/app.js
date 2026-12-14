@@ -460,9 +460,14 @@ function telaMateriais(o, listas) {
     return h("button", { class: "chip", "aria-pressed": String(x.uid === l.uid), onclick: () => { UI.matLista = x.uid; UI.matFiltro = "todos"; render(); scrollTo(0, 0); } }, `${nomeLista(x)} ${k}/${v.length}`); })));
   out.push(h("section", { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
     h("div", { class: "row" }, h("div", { class: "grow" }, h("b", { style: "font-size:15px", text: nomeLista(l) }), h("div", { class: "meta", text: [l.tipo, l.revisao ? "rev. " + l.revisao : ""].filter(Boolean).join(" · ") })),
-      l.pdf ? h("button", { class: "more", onclick: () => abrirPdfLista(l) }, "PDF ›") : null),
+      null),
     h("div", { class: "prog" }, h("i", { style: `width:${Math.round(ok / (vale.length || 1) * 100)}%` })),
     h("div", { class: "meta", text: `${ok} de ${vale.length} conferidos · ${falt} faltando` })));
+  // conferência e PDF lado a lado: duas abas na mesma tela, sem sair do app
+  UI.matVista = l.pdf ? (UI.matVista || "lista") : "lista";
+  if (l.pdf) out.push(h("div", { class: "mat-vista" }, [["lista", "☑ Conferir itens"], ["pdf", "📄 Ver PDF da lista"]].map(([k, t]) =>
+    h("button", { "aria-pressed": String(UI.matVista === k), onclick: () => { UI.matVista = k; render(); scrollTo(0, 0); } }, t))));
+  if (UI.matVista === "pdf") { out.push(visorPdf(l)); return out; }
   if (env) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
   out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
   out.push(h("div", { class: "chips" }, [["todos", "Todos"], ["falt", "Faltando " + falt], ["ok", "Conferidos " + ok]].map(([k, t]) =>
@@ -505,6 +510,34 @@ function folhaEnvioMat(l) {
           catch (e) { toast(e.message && !/fetch/i.test(e.message) ? e.message : "Sem conexão. A conferência fica guardada; envie de novo quando tiver sinal."); }
           finally { UI.enviandoMat = false; render(); } } }, "Enviar agora"))));
   document.body.append(fundo); }
+/* visor do PDF dentro do app (fica guardado no celular para abrir sem sinal) */
+const PDFS = {};
+function visorPdf(l) {
+  const box = h("div", { class: "card", style: "padding:8px;display:flex;flex-direction:column;gap:8px" },
+    h("div", { class: "row" }, h("span", { class: "meta grow", text: (l.arquivo || "PDF") + " · use dois dedos para ampliar" }),
+      h("button", { class: "btn sec", style: "padding:7px 12px;font-size:13px", onclick: () => { UI.matVista = "lista"; render(); scrollTo(0, 0); } }, "Voltar à conferência")));
+  const pags = h("div", { class: "pdf-pags" }, h("p", { class: "meta", style: "text-align:center", text: "Abrindo o PDF…" }));
+  box.append(pags);
+  (async () => {
+    try {
+      if (!window.pdfjsLib) throw new Error("Leitor de PDF não carregou. Atualize a página.");
+      let dados = PDFS[l.uid];
+      if (!dados) { const salvo = await fGet("pdf:" + l.uid).catch(() => null);
+        if (salvo && salvo.b64) dados = salvo.b64;
+        else { if (!navigator.onLine) throw new Error("Sem internet para baixar o PDF desta lista."); const r = await api({ acao: "verPdfLista", uid: l.uid }); dados = r.b64; fPut("pdf:" + l.uid, { b64: dados }).catch(() => { }); }
+        PDFS[l.uid] = dados; }
+      const bin = atob(dados), arr = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "lib/pdf.worker.min.js";
+      const doc = await pdfjsLib.getDocument({ data: arr, isEvalSupported: false }).promise;
+      pags.replaceChildren();
+      const larg = Math.max(320, pags.clientWidth || 360);
+      for (let p = 1; p <= doc.numPages; p++) {
+        const pg = await doc.getPage(p), v1 = pg.getViewport({ scale: 1 }), esc = (larg / v1.width) * Math.min(3, (window.devicePixelRatio || 1) * 1.5);
+        const vp = pg.getViewport({ scale: esc }), cv = document.createElement("canvas"); cv.width = vp.width; cv.height = vp.height; cv.style.width = "100%"; cv.style.height = "auto";
+        await pg.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise; pags.append(cv); }
+    } catch (e) { pags.replaceChildren(h("p", { class: "notice erro", text: e.message || "Não consegui abrir o PDF." })); }
+  })();
+  return box; }
 async function abrirPdfLista(l) {
   if (!navigator.onLine) { toast("Sem internet para abrir o PDF."); return; }
   toast("Abrindo o PDF…");

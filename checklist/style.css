@@ -219,3 +219,8 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .mat-parc input{width:58px!important;padding:6px 4px}
 .chips.abas{flex-wrap:nowrap;overflow-x:auto}
 .chips.abas .chip{white-space:nowrap}
+.mat-vista{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface2,#E9EEF2);border-radius:12px;padding:4px}
+.mat-vista button{min-height:44px;border:none;border-radius:9px;background:transparent;font:700 13.5px var(--font);color:var(--fg)}
+.mat-vista button[aria-pressed="true"]{background:#002B49;color:#fff}
+.pdf-pags{display:flex;flex-direction:column;gap:8px}
+.pdf-pags canvas{border:1px solid var(--line);border-radius:6px;background:#fff}
