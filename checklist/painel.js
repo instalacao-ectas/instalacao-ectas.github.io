@@ -105,7 +105,6 @@ function topo() {
     : D.fonte === "arquivos" ? "Dados salvos neste navegador" : "Checklist de Pré-Instalação";
   pintarFila();
   const ac = [];
-  if (!CENTRAL.url || SENHA) ac.push(h("button", { class: "acao", onclick: () => { UI.form = "nova"; UI.obra = null; render(); scrollTo(0, 0); } }, "+ Nova obra"));
   if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: carregarCentral }, UI.carregando ? "Atualizando…" : "Atualizar"));
   if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: async () => { if (FILA.length) { toast("Salvando antes de sair…"); await enviarFila(); if (FILA.length) { toast("Sem conexão: as alterações ficam guardadas neste navegador e são enviadas quando você entrar de novo."); } } SENHA = ""; ssSet("sup-senha", ""); NOME = ""; gravar("supt-nome", ""); D = { obras: {}, itens: [], fonte: "" }; gravar("supt-dados", D); UI.obra = null; UI.form = null; render(); } }, "Sair"));
   if (D.fonte) ac.push(h("button", { class: "acao", onclick: exportar }, "Exportar Excel"));
@@ -121,6 +120,7 @@ function render() {
   if (UI.form) { m.replaceChildren(...kids, telaForm(UI.form === "nova" ? null : D.obras[UI.form])); return; }
   if (UI.obra && D.obras[UI.obra]) { m.replaceChildren(...kids, telaObra(D.obras[UI.obra])); return; }
   const fx = faixaFaltas(); if (fx) kids.push(fx);
+  if (!CENTRAL.url || SENHA) kids.push(h("div", { class: "barra-nova" }, h("button", { class: "btn-nova", onclick: () => { UI.form = "nova"; UI.obra = null; render(); scrollTo(0, 0); } }, h("span", { class: "mais", text: "+" }), "Nova obra")));
   kids.push(kpis());
   const nNovos = faltas().filter(f => f.sit === "novo").length;
   kids.push(h("div", { class: "tabs", role: "tablist" }, [["obras", "Obras"], ["materiais", "Materiais" + (nNovos ? " " + nNovos : "")], ["pend", "Pendências" + (pendencias().length ? " " + pendencias().length : "")], ["mes", "Mês a mês"], ["tec", "Técnicos"], ["itens", "Itens"], ...(CENTRAL.url ? [["acesso", "Acesso"]] : [])].map(([k, t]) =>
