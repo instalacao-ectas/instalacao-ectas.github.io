@@ -573,8 +573,8 @@ function salvarConferencia_(b, tec, minhas) {
   let atual = {}; try { atual = JSON.parse(l.conferencia || "{}"); } catch (e) { }
   const c = b.conferencia || {};
   Object.keys(c).slice(0, 400).forEach(k => { const v = c[k] || {};
-    const st = v.s === "ok" ? "ok" : (v.s === "parcial" || v.s === "div") ? "parcial" : "";
-    atual[limpa_(k, 10)] = { s: st, rec: st === "parcial" && v.rec !== undefined ? limpa_(v.rec, 12) : "", mot: limpa_(v.mot, 20), obs: limpa_(v.obs, 300),
+    const st = v.s === "ok" ? "ok" : (v.s === "parcial" || v.s === "div") ? "parcial" : v.s === "zero" ? "zero" : "";
+    atual[limpa_(k, 10)] = { s: st, rec: st === "parcial" && v.rec !== undefined ? limpa_(v.rec, 12) : st === "zero" ? "0" : "", mot: limpa_(v.mot, 20), obs: limpa_(v.obs, 300),
       fotos: (v.fotos || []).filter(f => String(f).indexOf("d:") === 0).slice(0, 6) }; });
   l.conferencia = JSON.stringify(atual);
   if (b.enviar) {
@@ -582,7 +582,8 @@ function salvarConferencia_(b, tec, minhas) {
     const vale = itens.filter(i => i.cor !== "excluido" && i.cor !== "definir");
     const ok = vale.filter(i => atual[i.n] && atual[i.n].s === "ok").length, falta = vale.length - ok;
     let env = []; try { env = JSON.parse(l.envios || "[]"); } catch (e) { }
-    env.push({ em: new Date().toISOString(), por: tec.nome, ok: ok, falta: falta, obs: limpa_(b.obs, 300) }); env = env.slice(-30);
+    const zero = vale.filter(i => atual[i.n] && atual[i.n].s === "zero").length, sem = vale.filter(i => !(atual[i.n] && atual[i.n].s)).length;
+    env.push({ em: new Date().toISOString(), por: tec.nome, ok: ok, falta: falta, zero: zero, sem: sem, obs: limpa_(b.obs, 300) }); env = env.slice(-30);
     l.envios = JSON.stringify(env); l.conferidoEm = new Date().toISOString(); l.conferidoPor = tec.nome;
     const ob = obrasJuntas_().filter(x => x.id === l.obra)[0] || { id: l.obra };
     email_(emailsSupervisores_(), (falta ? "Faltam " + falta + " itens de material: " : "Material completo: ") + l.obra,
