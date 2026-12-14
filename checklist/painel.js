@@ -62,9 +62,9 @@ async function subirLocais() {
 async function carregarCentral() {
   UI.carregando = true; UI.erro = ""; render();
   try { await subirLocais(); } catch (e) { if (e.senha) return encerrarSessao(e.message); }
-  try { const r = await api({ acao: "supCarregar" }); const ob = {}; for (const o of r.obras || []) ob[o.id] = o;
+  try { const r = await api({ acao: "supCarregar" }); const ob = {}, lixo = []; for (const o of r.obras || []) { if (o.situacao === "Excluída") lixo.push(o); else ob[o.id] = o; }
     for (const m of FILA) { const x = ob[m.obra]; if (x) x.checklist = { ...(x.checklist || {}), [m.cod]: m.dados }; }   // o que ainda não chegou à central continua valendo
-    D = { obras: ob, itens: r.itens || [], tecnicos: r.tecnicos || [], fonte: "central", em: new Date().toISOString(), planilha: r.planilha || "", eu: r.eu || null, config: r.config || {},
+    D = { obras: ob, lixeira: lixo, itens: r.itens || [], tecnicos: r.tecnicos || [], fonte: "central", em: new Date().toISOString(), planilha: r.planilha || "", eu: r.eu || null, config: r.config || {},
       usuarios: r.usuarios || [], obrasDiario: r.obrasDiario || [], agendaOk: !!r.agendaOk, supervisores: r.supervisores || [], diario: r.diario || {} }; gravar("supt-dados", D);
     if (D.eu && D.eu.nome) { NOME = D.eu.nome; gravar("supt-nome", NOME); }
   } catch (e) { if (e.senha) return encerrarSessao(e.message); else if (e.message && e.message !== "erro" && !/fetch/i.test(e.message)) UI.erro = e.message; else UI.erro = "Não foi possível falar com a central. Mostrando os últimos dados carregados."; }
@@ -218,7 +218,22 @@ function telaObras() {
       h("div", { class: "chips" }, [["ativas", "Ativas"], ["mat", "Com material faltando " + new Set(abertas().map(f => f.o.id)).size], ["analisar", "Para analisar"], ["naolib", "Não liberadas"], ["lib", "Liberadas"], ["mob", "Mobilizadas"], ["atras", "Com atraso"], ["todas", "Todas"]].map(([k, t]) =>
         h("button", { class: "chip", "aria-pressed": String(UI.filtro === k), onclick: () => { UI.filtro = k; render(); } }, t)))),
     lista.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["ID", "Obra", "Técnico (campo)", "Mobilização", "Faltam", "Supervisor", "Checklist do campo", "Material", "Conferido", "Pend. mobil.", "Atrasados", "Liberação"].map((t, i) => h("th", { class: (i >= 3 && i <= 4) || (i >= 8 && i <= 10) ? "n" : "", text: t })))),
-      h("tbody", {}, linhas))) : h("p", { class: "vazio", text: "Nenhuma obra neste filtro." })); }
+      h("tbody", {}, linhas))) : h("p", { class: "vazio", text: "Nenhuma obra neste filtro." }), blocoLixeira()); }
+
+// lixeira: obras excluídas nos últimos 30 dias (só o gerente restaura)
+function blocoLixeira() {
+  const lx = (D.lixeira || []).slice().sort((a, b) => String(b.excluidaEm).localeCompare(String(a.excluidaEm)));
+  if (!lx.length) return null;
+  const aberta = UI.lixeiraAberta, ger = !!(D.eu || {}).gerente;
+  const restaM = o => { const d = 30 - Math.floor((Date.now() - new Date(o.excluidaEm).getTime()) / 864e5); return d > 0 ? d : 0; };
+  return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px;background:#F7F9FB" },
+    h("button", { class: "more", style: "align-self:flex-start;font-size:14px", onclick: () => { UI.lixeiraAberta = !aberta; render(); } }, `🗑 Lixeira · ${lx.length} obra(s) ${aberta ? "▴" : "▾"}`),
+    aberta ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["ID", "Obra", "Excluída em", "Por", "Apagada de vez em", ""].map(t => h("th", { text: t })))),
+      h("tbody", {}, lx.map(o => h("tr", {}, h("td", {}, h("span", { class: "code", text: o.id })), h("td", { text: [o.nome, o.cliente].filter(Boolean).join(" · ") }),
+        h("td", { text: o.excluidaEm ? new Date(o.excluidaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "" }),
+        h("td", { text: o.excluidaPor || "" }), h("td", { text: restaM(o) + " dia(s)" }),
+        h("td", {}, ger ? h("button", { class: "btn sec", style: "padding:6px 12px;font-size:12px", onclick: async e => { e.target.disabled = true;
+          try { await api({ acao: "supRestaurarObra", id: o.id }); toast("Obra " + o.id + " restaurada"); await carregarCentral(); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Restaurar") : null)))))) : null); }
 
 function telaObra(o) {
   const r = resumo(o); const cats = [...new Set(camposDoCampo().map(i => i.categoria))];
@@ -279,7 +294,8 @@ function telaForm(o) {
     h("form", { class: "card form", onsubmit: async e => { e.preventDefault();
         const d = {}; for (const [k, val] of new FormData(e.target).entries()) d[k] = String(val).trim();
         if (!o) { d.id = d.id.toUpperCase().replace(/\s+/g, "-"); if (!/^[A-Z0-9-]+$/.test(d.id)) { msg.textContent = "Use só letras, números e hífen no ID (ex.: OBRA-014)."; return; }
-          if (D.obras[d.id]) { msg.textContent = "Já existe uma obra com o ID " + d.id + "."; return; } }
+          if (D.obras[d.id]) { msg.textContent = "Já existe uma obra com o ID " + d.id + "."; return; }
+          if ((D.lixeira || []).some(x => x.id === d.id)) { msg.textContent = "A obra " + d.id + " está na lixeira. Restaure-a no fim da lista de obras."; return; } }
         else d.id = o.id;
         const u = (D.usuarios || []).find(x => x.login === d.tecnicoLogin);
         if (!u) { msg.textContent = "Escolha o responsável de campo."; return; }
@@ -299,11 +315,11 @@ function telaForm(o) {
       f("dataRealMob", "Data real de mobilização", "date"),
       h("label", { class: "f full" }, "Observações gerais", h("textarea", { id: "o-obs", name: "obs" }, v.obs || "")),
       h("div", { class: "full row" }, h("button", { class: "btn", type: "submit" }, o ? "Salvar alterações" : "Cadastrar obra")), msg),
-    o && CENTRAL.url ? h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px;border-color:var(--bad)" }, h("b", { text: "Excluir obra" }),
-      h("p", { class: "meta", style: "margin:0", text: "Apaga a obra e todas as respostas do checklist da planilha. As fotos continuam na pasta da obra no Google Drive. Para só tirar da lista, mude a situação para Cancelada." }),
-      (() => { const bt = h("button", { class: "btn sec", type: "button", style: "align-self:flex-start;color:var(--bad);border-color:var(--bad)" }, "Excluir esta obra");
-        bt.onclick = async () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para excluir " + o.id; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Excluir esta obra"; } }, 4000); return; }
-          try { await api({ acao: "supExcluirObra", id: o.id }); toast("Obra " + o.id + " excluída"); UI.form = null; UI.obra = null; await carregarCentral(); } catch (e) { UI.erro = e.message; render(); } };
+    o && CENTRAL.url && (D.eu || {}).gerente ? h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px;border-color:var(--bad)" }, h("b", { text: "Excluir obra" }),
+      h("p", { class: "meta", style: "margin:0", text: "A obra vai para a lixeira: some do painel e do celular do técnico. Dá para restaurar por 30 dias, no fim da lista de obras. Depois disso ela é apagada de vez (as fotos continuam no Drive)." }),
+      (() => { const bt = h("button", { class: "btn sec", type: "button", style: "align-self:flex-start;color:var(--bad);border-color:var(--bad)" }, "Mandar para a lixeira");
+        bt.onclick = async () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para mandar " + o.id + " para a lixeira"; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Mandar para a lixeira"; } }, 4000); return; }
+          try { await api({ acao: "supExcluirObra", id: o.id }); toast("Obra " + o.id + " foi para a lixeira"); UI.form = null; UI.obra = null; await carregarCentral(); } catch (e) { UI.erro = e.message; render(); } };
         return bt; })()) : null); }
 
 async function salvarObra(d, aviso) {
