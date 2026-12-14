@@ -6,7 +6,7 @@ const CENTRAL=window.CENTRAL_FERRAMENTAS||{};
 const temCentral=()=>!!(CENTRAL.url&&CENTRAL.chave);
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("index.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/app\.js\?v=(\d+)/);
-  if(m&&m[1]!=="8"){const k="fer-recarregou-app-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="9"){const k="fer-recarregou-app-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 
 const TIPOS_CONF=["Retirada do kit","Devolução do kit","Conferência periódica"];
 const CONDS={ok:"Conforme",dan:"Danificada",man:"Em manutenção",falta:"Faltando"};
@@ -495,7 +495,7 @@ function vOcorrencia(){
     <label class="field">Tipo<select id="oTipo">${TIPOS_OC.map(t=>`<option ${o.tipo===t?"selected":""}>${t}</option>`).join("")}</select></label>
    </div>
    <div class="fields">
-    <label class="field">Ferramenta ou material<select id="oTool"><option value="">Selecione…</option>${grupos.map(([g,l])=>`<optgroup label="${l}">${D().ferramentas.filter(t=>t.grupo===g).sort((a,b)=>(a.item||999)-(b.item||999)).map(t=>`<option value="${t.id}" ${o.toolId===t.id?"selected":""}>${t.item?t.item+" · ":""}${esc(t.desc)}</option>`).join("")}</optgroup>`).join("")}</select></label>
+    <label class="field">Ferramenta ou material<select id="oTool"><option value="">Selecione…</option>${grupos.map(([g,l])=>`<optgroup label="${l}">${D().ferramentas.filter(t=>t.grupo===g&&(g!=="permanente"||D().kits.some(k=>k.permitido&&(qk(t,k.id)>0||unitsOf(k.id,t.id).length)))).sort((a,b)=>(a.item||999)-(b.item||999)).map(t=>`<option value="${t.id}" ${o.toolId===t.id?"selected":""}>${t.item?t.item+" · ":""}${esc(t.desc)}</option>`).join("")}</optgroup>`).join("")}</select></label>
     <label class="field">Quantidade<input id="oQtd" type="number" min="1" max="99" inputmode="numeric" value="${o.qtd}"></label>
    </div>
    <label class="field">Descrição<textarea id="oDesc" placeholder="O que aconteceu, onde e quando">${esc(o.desc||"")}</textarea></label>

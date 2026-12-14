@@ -16,7 +16,7 @@ const GRUPOS={permanente:"Kit (permanente)",almox:"Almoxarifado",individual:"Ind
 
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("supervisor.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/supervisor\.js\?v=(\d+)/);
-  if(m&&m[1]!=="11"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="12"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 let senha="",D=null;
 const S={tab:"painel",apF:"pendente",ocF:"abertas",uq:"",uKit:"",uOpen:null,arquivos:{},fotosConf:{}};
 
@@ -618,20 +618,22 @@ after.pecas=()=>{
 /* ---------- cadastro: kits, ferramentas e técnicos ---------- */
 function vCadastro(){
   const ts=D.tecnicos;
-  const tools=D.ferramentas.slice().sort((a,b)=>(a.grupo>b.grupo?1:a.grupo<b.grupo?-1:(a.item||999)-(b.item||999)));
-  return `<div class="stack"><div><h2>Cadastro</h2><p class="lead">Técnicos, kits e a lista padrão de ferramentas. Na coluna Patrimônio (🏷) você cadastra o número de patrimônio de cada peça; na coluna Situação por foto (📷) vê cada peça com a foto de cadastro e a última foto. Clique no quadrado da coluna Foto para cadastrar a foto de cada ferramenta; marque "Exige foto" nas que o técnico deve fotografar em toda conferência e clique em Salvar na linha.</p></div>
+  const inativas=D.ferramentas.filter(t=>!t.ativa).length;
+  const tools=D.ferramentas.filter(t=>t.ativa||S.verInativas).sort((a,b)=>(a.ativa===b.ativa?0:a.ativa?-1:1)||(a.grupo>b.grupo?1:a.grupo<b.grupo?-1:(a.item||999)-(b.item||999)));
+  return `<div class="stack"><div><h2>Cadastro</h2><p class="lead">Técnicos, kits e as ferramentas cadastradas. Na coluna Patrimônio (🏷) você cadastra o número de patrimônio de cada peça; na coluna Situação por foto (📷) vê cada peça com a foto de cadastro e a última foto. Clique no quadrado da coluna Foto para cadastrar a foto de cada ferramenta; marque "Exige foto" nas que o técnico deve fotografar em toda conferência e clique em Salvar na linha.</p></div>
   <div class="card stack" style="border-color:var(--accent)"><div class="row"><h3>Refazer a lista do zero</h3><span class="spacer"></span><a class="btn primary small" href="nova-lista.html">${D.rascunho?"Continuar a lista nova":"Começar lista nova"}</a></div>
    <p class="mini" style="margin:0">Monte a lista nova kit por kit (nome do kit, ferramentas com foto, quantidade e nº de controle da etiqueta definido por você). Enquanto não publicar, os técnicos continuam com a lista atual.${D.rascunho?` <b>Lista nova em andamento:</b> ${D.rascunho.kits} kit(s), ${D.rascunho.itens} item(ns), salva em ${fmtDate(D.rascunho.atualizado_em)}.`:""}${D.listaPublicada?` Última lista publicada em ${fmtDate(D.listaPublicada)}.`:""}</p></div>
   <div class="card stack"><div class="row"><h3>Técnicos (usuários do app)</h3><span class="spacer"></span><a class="btn small" href="../supervisor.html">Cadastrar no Diário de Obra</a></div>
    <p class="mini" style="margin:0">Os técnicos entram com o mesmo usuário e senha do Diário de Obra. Para cadastrar, trocar senha ou desativar, use o Painel do Diário de Obra: vale para os dois aplicativos.</p>
    ${ts.length?`<div class="tablebox"><table><thead><tr><th>Usuário</th><th>Nome</th><th>Situação</th><th></th></tr></thead><tbody id="tecRows">${ts.map(t=>`<tr data-login="${esc(t.login)}"><td><code class="k">${esc(t.login)}</code></td><td>${esc(t.nome)}</td><td>${t.ativo?`<span class="chip c-ok">Ativo</span>`:`<span class="chip c-mute">Desativado</span>`}</td><td></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Nenhum técnico cadastrado no Diário de Obra.</div>`}</div>
   <div class="card stack"><div class="row"><h3>Kits</h3><span class="spacer"></span><button type="button" class="btn small" id="addKit">Novo kit</button></div>
-   <div class="tablebox"><table><thead><tr><th>Kit</th><th>Responsável</th><th>Local / equipe</th><th>Técnicos autorizados</th><th>Situação</th><th></th></tr></thead><tbody id="kitRows">
-   ${D.kits.map(k=>`<tr data-k="${k.id}"><td><b>${esc(k.nome)}</b></td><td>${esc(k.responsavel||"—")}</td><td>${esc(k.local||"—")}</td><td class="mini">${k.tecnicos.length?esc(k.tecnicos.map(l=>(ts.find(t=>t.login===l)||{}).nome||l).join(", ")):`<span style="color:var(--bad)">Nenhum (ninguém acessa)</span>`}</td><td>${k.ativo?`<span class="chip c-ok">Ativo</span>`:`<span class="chip c-mute">Inativo</span>`}</td><td><button type="button" class="btn small" data-edkit>Editar</button></td></tr>`).join("")}
+   <div class="tablebox"><table><thead><tr><th>Kit</th><th>Responsável</th><th>Local / equipe</th><th>Técnicos autorizados</th><th>Situação</th><th>Ferramentas</th><th></th></tr></thead><tbody id="kitRows">
+   ${D.kits.map(k=>`<tr data-k="${k.id}"><td><b>${esc(k.nome)}</b></td><td>${esc(k.responsavel||"—")}</td><td>${esc(k.local||"—")}</td><td class="mini">${k.tecnicos.length?esc(k.tecnicos.map(l=>(ts.find(t=>t.login===l)||{}).nome||l).join(", ")):`<span style="color:var(--bad)">Nenhum (ninguém acessa)</span>`}</td><td>${k.ativo?`<span class="chip c-ok">Ativo</span>`:`<span class="chip c-mute">Inativo</span>`}</td><td>${k.ativo?`<button type="button" class="btn small" data-kferr>🧰 ${ferrDoKit(k.id).length} ferramenta${ferrDoKit(k.id).length===1?"":"s"}</button>`:""}</td><td><button type="button" class="btn small" data-edkit>Editar</button></td></tr>`).join("")}
    </tbody></table></div></div>
-  <div class="card stack"><div class="row"><h3>Ferramentas (${D.ferramentas.length})</h3><span class="spacer"></span><button type="button" class="btn small" id="addTool">Nova ferramenta</button></div>
-   <div class="tablebox"><table><thead><tr><th>Foto</th><th class="num">Item</th><th>Descrição</th><th class="num">Qtd</th><th>Grupo</th><th>Situação</th><th title="Número de patrimônio de cada peça desta ferramenta">Patrimônio</th><th title="Situação de cada peça com a foto de cadastro e a última foto">Situação por foto</th><th title="O técnico precisa fotografar cada peça desta ferramenta na conferência">Exige foto</th><th></th></tr></thead><tbody id="toolRows">
-   ${tools.map(t=>`<tr data-t="${t.id}"><td style="width:56px"><button type="button" class="cadfoto" data-ftool title="${t.foto?"Ver ou trocar a foto":"Adicionar foto de cadastro"}" aria-label="Foto de ${esc(t.desc)}">${t.foto?(S.arquivos[t.foto]&&S.arquivos[t.foto]!=="x"?`<img src="${S.arquivos[t.foto]}" alt="">`:"🖼"):"＋"}</button></td><td style="width:74px"><input data-f="item" type="number" value="${t.item??""}"></td><td style="min-width:240px"><input data-f="desc" value="${esc(t.desc)}"></td><td style="width:82px"><input data-f="qtd" type="number" min="0" value="${t.qtd}"></td>
+  <div class="card stack"><div class="row"><h3>Ferramentas (${D.ferramentas.filter(t=>t.ativa).length})</h3><span class="spacer"></span><button type="button" class="btn primary small" id="addToolKit">+ Nova ferramenta para um kit</button><button type="button" class="btn small" id="addTool" title="Item de almoxarifado ou individual (pedido, fora da conferência)">+ Item de almoxarifado</button></div>
+   <p class="mini" style="margin:0">Mostra só o que está cadastrado hoje. Para tirar ou pôr ferramentas num kit, use o botão 🧰 do kit (em Kits, acima).${inativas?` <button type="button" class="linkbtn" id="verInat">${S.verInativas?"Esconder":"Mostrar"} ${inativas} ferramenta(s) inativa(s) da lista antiga</button>`:""}</p>
+   <div class="tablebox"><table><thead><tr><th>Foto</th><th class="num">Item</th><th>Descrição</th><th>Kits (qtd)</th><th>Grupo</th><th>Situação</th><th title="Número de patrimônio de cada peça desta ferramenta">Patrimônio</th><th title="Situação de cada peça com a foto de cadastro e a última foto">Situação por foto</th><th title="O técnico precisa fotografar cada peça desta ferramenta na conferência">Exige foto</th><th></th></tr></thead><tbody id="toolRows">
+   ${tools.map(t=>`<tr data-t="${t.id}"><td style="width:56px"><button type="button" class="cadfoto" data-ftool title="${t.foto?"Ver ou trocar a foto":"Adicionar foto de cadastro"}" aria-label="Foto de ${esc(t.desc)}">${t.foto?(S.arquivos[t.foto]&&S.arquivos[t.foto]!=="x"?`<img src="${S.arquivos[t.foto]}" alt="">`:"🖼"):"＋"}</button></td><td style="width:74px"><input data-f="item" type="number" value="${t.item??""}"></td><td style="min-width:240px"><input data-f="desc" value="${esc(t.desc)}"></td><td style="min-width:130px">${t.grupo==="permanente"?(()=>{const ks=kitsDaFerr(t);return ks.length?ks.map(([k,q])=>`<div class="mini" style="white-space:nowrap"><b>${esc(k.nome)}</b>: ${q}</div>`).join(""):`<span class="mini">sem kit</span>`;})():`<input data-f="qtd" type="number" min="0" value="${t.qtd}" style="width:76px" title="Quantidade padrão">`}</td>
     <td style="width:170px"><select data-f="grupo">${Object.entries(GRUPOS).map(([k,l])=>`<option value="${k}" ${t.grupo===k?"selected":""}>${l}</option>`).join("")}</select></td>
     <td style="width:130px"><select data-f="ativa"><option value="1" ${t.ativa?"selected":""}>Ativa</option><option value="0" ${!t.ativa?"selected":""}>Inativa</option></select></td>
     <td style="width:110px">${(()=>{const ps=D.pecas.filter(p=>p.ferramenta===t.id&&p.situacao!=="baixada"),c=ps.filter(p=>p.patrimonio).length;return ps.length?`<button type="button" class="btn small" data-pat title="Cadastrar o nº de patrimônio das peças">🏷 ${c}/${ps.length}</button>`:`<span class="mini">sem peças</span>`;})()}</td>
@@ -676,16 +678,131 @@ after.cadastro=()=>{
   const faltam=D.ferramentas.filter(t=>t.foto&&!S.arquivos[t.foto]).map(t=>t.foto);
   if(faltam.length&&!S.miniCarregando){S.miniCarregando=true;(async()=>{for(const id of faltam)await baixarArq(id);S.miniCarregando=false;if(S.tab==="cadastro")render();})();}
   $("addKit").onclick=()=>formKit(null);
-  $("kitRows").addEventListener("click",e=>{const b=e.target.closest("[data-edkit]");if(b)formKit(kitById(b.closest("tr").dataset.k));});
-  $("addTool").onclick=()=>{const next=Math.max(0,...perm().map(t=>t.item||0))+1;acao("ferramentaSalvar",{ferramenta:{item:next,desc:"Nova ferramenta",qtd:1,grupo:"permanente"}},"Ferramenta adicionada no fim da lista. Edite a descrição e salve.");};
+  $("kitRows").addEventListener("click",e=>{const b=e.target.closest("[data-edkit]");if(b)formKit(kitById(b.closest("tr").dataset.k));const f=e.target.closest("[data-kferr]");if(f)formKitFerr(f.closest("tr").dataset.k);});
+  $("addToolKit").onclick=()=>formNovaFerr({});
+  if($("verInat"))$("verInat").onclick=()=>{S.verInativas=!S.verInativas;render();};
+  $("addTool").onclick=()=>{const next=Math.max(0,...D.ferramentas.filter(t=>t.ativa&&t.grupo==="almox").map(t=>t.item||0))+1;acao("ferramentaSalvar",{ferramenta:{item:next,desc:"Novo item de almoxarifado",qtd:1,grupo:"almox"}},"Item de almoxarifado adicionado. Edite a descrição e salve.");};
   $("toolRows").addEventListener("click",async e=>{const row=e.target.closest("tr[data-t]");if(!row)return;
     if(e.target.closest("[data-ftool]")){const t=toolById(row.dataset.t);formFoto("ferramenta",t.id,t.desc,t.foto);return;}
     if(e.target.closest("[data-pat]")){formPatrimonio(row.dataset.t);return;}
     if(e.target.closest("[data-sitfoto]")){formSituacaoTool(row.dataset.t);return;}
-    if(e.target.closest("[data-savet]")){const v={id:row.dataset.t};row.querySelectorAll("[data-f]").forEach(i=>v[i.dataset.f]=i.value.trim());v.ativa=v.ativa==="1";v.exigeFoto=row.querySelector("[data-exige]").checked;v.item=v.item===""?"":Number(v.item);v.qtd=Math.max(0,Number(v.qtd)||0);
+    if(e.target.closest("[data-savet]")){const v={id:row.dataset.t};row.querySelectorAll("[data-f]").forEach(i=>v[i.dataset.f]=i.value.trim());v.ativa=v.ativa==="1";v.exigeFoto=row.querySelector("[data-exige]").checked;v.item=v.item===""?"":Number(v.item);v.qtd=v.qtd===undefined?toolById(row.dataset.t).qtd:Math.max(0,Number(v.qtd)||0);
       if(!v.desc)return toast("Informe a descrição.");await acao("ferramentaSalvar",{ferramenta:v},"Ferramenta salva.");}
     const del=e.target.closest("[data-delt]");if(del){if(del.dataset.c!=="1"){del.dataset.c="1";del.textContent="Confirmar exclusão";return;}await acao("ferramentaExcluir",{id:row.dataset.t},"Ferramenta excluída.");}});
 };
+
+/* ---------- ferramentas de cada kit: ver, adicionar e remover ---------- */
+// peças com etiqueta da ferramenta no kit (não baixadas)
+const pecasNoKit=(toolId,kitId)=>D.pecas.filter(p=>p.ferramenta===toolId&&p.kit===kitId&&p.situacao!=="baixada").sort((a,b)=>a.codigo.localeCompare(b.codigo));
+// quantidade da ferramenta no kit: peças com etiqueta, ou a quantidade "só contagem"
+const qtdNoKit=(t,kitId)=>pecasNoKit(t.id,kitId).length||(t.qtdKits?(+t.qtdKits[kitId]||0):0);
+const ferrDoKit=kitId=>perm().filter(t=>qtdNoKit(t,kitId)>0);
+function kitsDaFerr(t){return kitsAtivos().map(k=>[k,qtdNoKit(t,k.id)]).filter(([,q])=>q>0);}
+function formKitFerr(kitId){
+  const k=kitById(kitId);if(!k)return;const ts=ferrDoKit(kitId),ids=[];
+  const img=id=>{if(id&&!S.arquivos[id])ids.push(id);return id&&S.arquivos[id]&&S.arquivos[id]!=="x"?`<img src="${S.arquivos[id]}" alt="">`:"🖼";};
+  abrirModal(`<div class="row"><h3 style="margin:0">Ferramentas do ${esc(k.nome)}</h3><span class="spacer"></span><button type="button" class="btn small" data-fechar>Fechar</button></div>
+   <p class="mini" style="margin:0">${ts.length} ferramenta(s). Remover tira a ferramenta (ou só uma peça) deste kit: as peças continuam cadastradas, “sem kit”, e podem ir para outro kit pela ficha da peça. A conferência do técnico passa a seguir esta lista na hora.</p>
+   <div class="row" style="gap:6px"><button type="button" class="btn primary small" id="kfNova">+ Nova ferramenta</button><button type="button" class="btn small" id="kfExist">+ Ferramenta já cadastrada</button></div>
+   <div class="tablebox" style="max-height:60vh;overflow:auto"><table><thead><tr><th>Foto</th><th>Ferramenta</th><th class="num">Qtd</th><th>Nº de controle</th><th></th></tr></thead><tbody id="kfRows">
+   ${ts.map(t=>{const ps=pecasNoKit(t.id,kitId);return `<tr data-kt="${t.id}"><td style="width:56px"><span class="cadfoto">${img(t.foto)}</span></td><td style="min-width:180px">${esc(t.desc)}${t.exigeFoto?` <span class="chip c-info" style="font-size:11px">exige foto</span>`:""}</td>
+     <td class="num" style="width:90px">${ps.length?ps.length:`<input type="number" min="0" max="999" value="${qtdNoKit(t,kitId)}" data-kq style="width:70px">`}</td>
+     <td>${ps.length?ps.map(p=>`<span class="row" style="display:inline-flex;gap:2px;margin:2px 6px 2px 0"><code class="k">${esc(p.codigo)}</code>${ps.length>1?`<button type="button" class="linkbtn" data-kp="${esc(p.codigo)}" title="Tirar só esta peça do kit" style="color:var(--bad);text-decoration:none">✕</button>`:""}</span>`).join(""):`<span class="mini">só contagem</span>`}</td>
+     <td style="white-space:nowrap">${ps.length?"":`<button type="button" class="btn small" data-kqs>Salvar</button> `}<button type="button" class="btn small bad" data-krm>Remover</button></td></tr>`;}).join("")||`<tr><td colspan="5" class="mini">Nenhuma ferramenta neste kit ainda.</td></tr>`}
+   </tbody></table></div>`);
+  $("kfNova").onclick=()=>formNovaFerr({kit:kitId,volta:kitId});
+  $("kfExist").onclick=()=>formNovaFerr({kit:kitId,volta:kitId,existente:true});
+  $("kfRows").onclick=async e=>{const tr=e.target.closest("tr[data-kt]");if(!tr)return;const t=toolById(tr.dataset.kt);
+    const um=e.target.closest("[data-kp]");
+    if(um){if(um.dataset.c!=="1"){um.dataset.c="1";um.textContent="tirar?";return;}
+      um.disabled=true;const r=await acao("kitFerramentaRemover",{kit:kitId,ferramenta:t.id,codigos:[um.dataset.kp]},`${um.dataset.kp} retirada do ${k.nome}.`);if(r)formKitFerr(kitId);return;}
+    if(e.target.closest("[data-kqs]")){const q=Math.max(0,Math.floor(+tr.querySelector("[data-kq]").value||0));const r=await acao("kitFerramentaQtd",{kit:kitId,ferramenta:t.id,qtd:q},q?"Quantidade salva.":`${t.desc} retirada do ${k.nome}.`);if(r)formKitFerr(kitId);return;}
+    const rm=e.target.closest("[data-krm]");
+    if(rm){const n=pecasNoKit(t.id,kitId).length;if(rm.dataset.c!=="1"){rm.dataset.c="1";rm.textContent=n?`Tirar ${n} peça(s)?`:"Confirmar";return;}
+      rm.disabled=true;const r=await acao("kitFerramentaRemover",{kit:kitId,ferramenta:t.id},`${t.desc} retirada do ${k.nome}.`);if(r)formKitFerr(kitId);}};
+  const falta=[...new Set(ids)];if(falta.length)(async()=>{for(const id of falta)await baixarArq(id);if(!$("modal").hidden&&$("kfRows"))formKitFerr(kitId);})();
+}
+// nova ferramenta (ou uma já cadastrada) para um kit: foto, destino (técnico responsável e kit), quantidade e nº de controle
+function formNovaFerr(op){
+  op=op||{};const F={foto:"",img:"",nums:[""]};
+  const ativos=kitsAtivos(),tecs=D.tecnicos.filter(t=>t.ativo);
+  const kitsDoTec=l=>ativos.filter(k=>k.tecnicos.includes(l));
+  const cat=perm().slice().sort((a,b)=>a.desc.localeCompare(b.desc,"pt"));
+  const kIni=op.kit?kitById(op.kit):null,tIni=kIni?(tecs.find(t=>t.nome===kIni.responsavel)||tecs.find(t=>kIni.tecnicos.includes(t.login))):null;
+  abrirModal(`<div class="row"><h3 style="margin:0">${op.existente?"Ferramenta já cadastrada para um kit":"Nova ferramenta para um kit"}</h3><span class="spacer"></span><button type="button" class="btn small" id="nfCancel">Cancelar</button></div>
+   <div class="nf"><div class="stack" style="gap:6px"><button type="button" class="fotoslot" id="nfFoto"><span>📷<br>Tirar foto<br><b>obrigatória</b></span></button>
+     <button type="button" class="linkbtn" id="nfArqBtn" style="font-size:12px">🖼 escolher arquivo</button>
+     <input type="file" accept="image/*" capture="environment" id="nfIn" hidden><input type="file" accept="image/*" id="nfArq" hidden></div>
+    <div class="stack" style="gap:12px">
+     ${op.existente?`<label class="field">Ferramenta<select id="nfTool"><option value="">Escolha…</option>${cat.map(t=>`<option value="${t.id}">${esc(t.desc)}</option>`).join("")}</select></label>`
+       :`<label class="field">Nome da ferramenta<input id="nfNome" list="nfCat" maxlength="160" placeholder="Ex.: Alicate Amperímetro"></label><datalist id="nfCat">${cat.map(t=>`<option value="${esc(t.desc)}">`).join("")}</datalist>`}
+     <div class="mini" id="nfAviso" hidden></div>
+     <div class="nf-sec">Destino</div>
+     <div class="fields"><label class="field">Técnico responsável<select id="nfTec"><option value="">Escolha o técnico</option>${tecs.map(t=>`<option value="${esc(t.login)}">${esc(t.nome)}</option>`).join("")}</select></label>
+      <label class="field">Kit<select id="nfKit"></select></label></div>
+     <div class="mini" id="nfKitInfo"></div>
+     <div class="nf-sec">Quantidade e controle</div>
+     <label class="field" style="max-width:120px">Quantidade<input id="nfQtd" type="number" min="1" max="99" value="1" inputmode="numeric"></label>
+     <div class="nf-opcoes"><label class="nf-opcao"><input type="radio" name="nfTipo" value="qr" checked><span><b>Etiqueta QR</b><br><span class="mini">Cada unidade com seu nº de controle, conferida peça por peça.</span></span></label>
+      <label class="nf-opcao"><input type="radio" name="nfTipo" value="cont"><span><b>Só contagem</b><br><span class="mini">Itens pequenos ou de consumo, conferidos pela quantidade.</span></span></label></div>
+     <div class="field" id="nfNumBox"><span>Nº de controle da etiqueta (você define)</span><div class="nf-nums" id="nfNums"></div>
+      <div class="row" style="gap:6px"><button type="button" class="btn small" id="nfSeq">Preencher sequência</button><button type="button" class="btn small" id="nfLer">📷 Ler etiqueta colada</button></div></div>
+     <label class="check"><input type="checkbox" id="nfExige"> Exigir foto desta ferramenta em toda conferência</label>
+    </div></div>
+   <div class="nf-destino stack" id="nfResumo" style="gap:6px"></div>
+   <div class="msg" id="nfMsg" role="status"></div>
+   <div class="row"><span class="mini" id="nfFalta" style="color:var(--bad)"></span><span class="spacer"></span><button type="button" class="btn primary" id="nfSalvar">Cadastrar e destinar ao kit</button></div>`);
+  const tipo=()=>document.querySelector('[name=nfTipo]:checked').value;
+  const usados=new Set(D.pecas.map(p=>normCode(p.codigo)));
+  const normN=v=>String(v||"").toUpperCase().replace(/\s+/g,"");
+  const OK=/^[A-Z0-9][A-Z0-9\-\/._]{0,19}$/;
+  const proximo=(v,p)=>{const m=String(v).match(/^(.*?)(\d+)(\D*)$/);return m?m[1]+String(+m[2]+p).padStart(m[2].length,"0")+m[3]:"";};
+  const ferrSel=()=>{if(op.existente)return toolById($("nfTool").value)||null;const n=$("nfNome").value.trim().replace(/\s+/g," ").toLowerCase();return n?cat.find(t=>t.desc.trim().replace(/\s+/g," ").toLowerCase()===n)||null:null;};
+  const kits=()=>{const l=$("nfTec").value,ks=l?kitsDoTec(l):ativos;$("nfKit").innerHTML=(ks.length!==1?`<option value="">Escolha o kit</option>`:"")+ks.map(k=>`<option value="${k.id}">${esc(k.nome)}</option>`).join("");if(ks.length===1)$("nfKit").value=ks[0].id;};
+  function nums(){const q=Math.max(1,Math.min(99,+$("nfQtd").value||1));F.nums=F.nums.slice(0,q);while(F.nums.length<q)F.nums.push("");const vistos={};
+    $("nfNums").innerHTML=F.nums.map((v,i)=>{const n=normN(v),dup=n&&(usados.has(n)||vistos[n]),bad=n&&!OK.test(n);if(n)vistos[n]=1;
+      return `<input data-n="${i}" value="${esc(v)}" maxlength="20" placeholder="${i===0?"Ex.: ELE-045":"Unidade "+(i+1)}" class="${dup||bad?"err":""}" title="${dup?"Este número já está em uso":bad?"Use letras, números, - / . _":""}" autocapitalize="characters" autocomplete="off">`;}).join("");
+    $("nfNums").querySelectorAll("[data-n]").forEach(i=>{i.oninput=()=>{F.nums[+i.dataset.n]=normN(i.value);resumo();};i.onchange=()=>{nums();resumo();};});$("nfSeq").hidden=F.nums.length<2;}
+  function problemas(){const p=[],t=ferrSel();
+    if(op.existente&&!t)p.push("escolha a ferramenta");if(!op.existente&&!$("nfNome").value.trim())p.push("informe o nome");
+    if(!F.foto&&!(t&&t.foto))p.push("tire a foto");if(!$("nfKit").value)p.push("escolha o kit");
+    if(tipo()==="qr"){const vistos={};let vaz=0,dup=0,bad=0;F.nums.forEach(v=>{const n=normN(v);if(!n)vaz++;else{if(usados.has(n)||vistos[n])dup++;if(!OK.test(n))bad++;vistos[n]=1;}});
+      if(vaz)p.push(`defina ${vaz} nº de controle`);if(dup)p.push(`${dup} nº já em uso`);if(bad)p.push(`${bad} nº com caractere inválido`);}
+    return p;}
+  function resumo(){const k=kitById($("nfKit").value),tec=tecs.find(x=>x.login===$("nfTec").value),t=ferrSel(),nome=t?t.desc:(op.existente?"":$("nfNome").value.trim());
+    $("nfAviso").hidden=!t;$("nfAviso").innerHTML=t?`${op.existente?"":`Já existe <b>${esc(t.desc)}</b> no cadastro: as unidades serão somadas a essa ferramenta. `}${t.foto?"A foto de cadastro dela vale; tire outra só se quiser uma foto destas peças.":"Ela ainda não tem foto: tire a foto."}${(()=>{const ks=kitsDaFerr(t);return ks.length?` Hoje está em: ${ks.map(([kk,q])=>esc(kk.nome)+" ("+q+")").join(", ")}.`:"";})()}`:"";
+    if(t&&!F.foto&&t.foto){const a=S.arquivos[t.foto];$("nfFoto").innerHTML=a&&a!=="x"?`<img src="${a}" alt="">`:`<span>Foto de cadastro<br>já existe</span>`;$("nfFoto").classList.add("ok");}
+    else if(!F.foto){$("nfFoto").innerHTML=`<span>📷<br>Tirar foto<br><b>obrigatória</b></span>`;$("nfFoto").classList.remove("ok");}
+    $("nfKitInfo").innerHTML=k?`Técnicos autorizados no kit: <b>${k.tecnicos.length?esc(k.tecnicos.map(l=>(D.tecnicos.find(x=>x.login===l)||{}).nome||l).join(", ")):"nenhum"}</b>${k.responsavel?" · responsável: "+esc(k.responsavel):""}`:($("nfTec").value&&!kitsDoTec($("nfTec").value).length?`<span style="color:var(--bad)">Este técnico não está autorizado em nenhum kit. Autorize em Cadastro &gt; Kits &gt; Editar.</span>`:"");
+    $("nfNumBox").hidden=tipo()!=="qr";
+    $("nfResumo").innerHTML=k?`<b>Vai entrar no ${esc(k.nome)}${tec?` (${esc(tec.nome)})`:""}</b><span>${esc(nome||"(sem nome)")} · ${F.nums.length} ${F.nums.length>1?"unidades":"unidade"} · ${tipo()==="qr"?`etiquetas: ${F.nums.map(n=>`<code class="k">${esc(normN(n)||"?")}</code>`).join(" ")}`:"só contagem"}${$("nfExige").checked?" · foto em toda conferência":""}</span>
+      <span class="mini">A partir de agora, a conferência periódica, a retirada e a devolução deste kit passam a exigir esta ferramenta.</span>`:`<span class="mini">Escolha o técnico responsável ou o kit para ver o destino.</span>`;
+    const p=problemas();$("nfFalta").textContent=p.length?"Falta: "+p.join(", ")+".":"";$("nfSalvar").disabled=!!p.length;}
+  if(tIni)$("nfTec").value=tIni.login;kits();if(kIni)$("nfKit").value=kIni.id;
+  $("nfTec").onchange=()=>{kits();resumo();};
+  $("nfKit").onchange=()=>{const k=kitById($("nfKit").value);if(k&&!$("nfTec").value){const t=tecs.find(x=>x.nome===k.responsavel)||tecs.find(x=>k.tecnicos.includes(x.login));if(t){$("nfTec").value=t.login;kits();$("nfKit").value=k.id;}}resumo();};
+  (op.existente?$("nfTool"):$("nfNome")).oninput=()=>{const t=ferrSel();if(t&&t.foto&&!S.arquivos[t.foto])baixarArq(t.foto).then(resumo);resumo();};
+  if(op.existente)$("nfTool").onchange=$("nfTool").oninput;
+  $("nfQtd").oninput=()=>{nums();resumo();};document.querySelectorAll('[name=nfTipo]').forEach(r=>r.onchange=resumo);$("nfExige").onchange=resumo;
+  $("nfSeq").onclick=()=>{if(!F.nums[0])return toast("Digite o número da primeira unidade (ex.: ELE-045).");if(!proximo(F.nums[0],1))return toast("O primeiro número precisa terminar em algarismos.");for(let i=1;i<F.nums.length;i++)F.nums[i]=proximo(F.nums[0],i);nums();resumo();};
+  $("nfLer").onclick=async()=>{const x=await lerCodigo("Leia a etiqueta já colada na peça");if(!x)return;const v=normN(x);if(F.nums.includes(v))return toast(v+" já está nesta lista.");
+    const i=F.nums.findIndex(n=>!n);if(i<0)return toast("Todas as unidades já têm número. Aumente a quantidade.");F.nums[i]=v;nums();resumo();toast(`Unidade ${i+1}: ${v}`);};
+  const usarFoto=async f=>{if(!f)return;try{F.img=await encolher(f,1280,.8);F.foto=F.img.split(",")[1];$("nfFoto").innerHTML=`<img src="${F.img}" alt="">`;$("nfFoto").classList.add("ok");resumo();}catch(e){toast("Não consegui usar esta foto.");}};
+  $("nfFoto").onclick=()=>{$("nfIn").value="";$("nfIn").click();};$("nfArqBtn").onclick=()=>{$("nfArq").value="";$("nfArq").click();};
+  $("nfIn").onchange=e=>usarFoto(e.target.files[0]);$("nfArq").onchange=e=>usarFoto(e.target.files[0]);
+  $("nfCancel").onclick=()=>op.volta?formKitFerr(op.volta):fecharModal();
+  $("nfSalvar").onclick=async()=>{const b=$("nfSalvar"),t=ferrSel();b.disabled=true;b.textContent="Salvando…";$("nfMsg").className="msg";$("nfMsg").textContent="";
+    try{const r=await chamar("kitFerramentaAdicionar",{kit:$("nfKit").value,ferramenta:t?t.id:"",nome:op.existente?"":$("nfNome").value.trim(),tipo:tipo(),qtd:F.nums.length,nums:tipo()==="qr"?F.nums.map(normN):[],foto:F.foto,exigeFoto:$("nfExige").checked});
+      if(!r.ok)throw new Error(r.erro||"Não consegui salvar.");
+      const k=kitById($("nfKit").value),nome=t?t.desc:$("nfNome").value.trim();await carregar();
+      abrirModal(`<h3 style="margin:0">✓ ${esc(nome)} cadastrada no ${esc(k.nome)}</h3>
+        <span>${r.codigos.length?`${r.codigos.length} ${r.codigos.length>1?"peças":"peça"}: ${r.codigos.map(c=>`<code class="k">${esc(c)}</code>`).join(" ")}`:`${F.nums.length} ${F.nums.length>1?"unidades":"unidade"} (só contagem)`}. O técnico já vê no app na próxima conferência.</span>
+        <div class="row">${r.codigos.length?`<button type="button" class="btn primary" id="nfEtq">Imprimir as etiquetas destas peças</button>`:""}<button type="button" class="btn" id="nfOutra">Cadastrar outra</button><span class="spacer"></span><button type="button" class="btn" id="nfFim">${op.volta?"Voltar ao kit":"Fechar"}</button></div>`);
+      if($("nfEtq"))$("nfEtq").onclick=async()=>{try{const us=r.codigos.map(c=>pecaBy(c)).filter(Boolean);baixar(await pdfEtiquetas(us,1),`etiquetas-${r.codigos[0]}.pdf`);}catch(e){toast(e.message);}};
+      $("nfOutra").onclick=()=>formNovaFerr({kit:k.id,volta:op.volta,existente:op.existente});$("nfFim").onclick=()=>op.volta?formKitFerr(op.volta):fecharModal();}
+    catch(e){$("nfMsg").className="msg err";$("nfMsg").textContent=e.message==="Failed to fetch"?"Sem conexão com a central. Tente de novo.":e.message;b.disabled=false;b.textContent="Cadastrar e destinar ao kit";}};
+  nums();resumo();
+}
 
 /* ---------- configurações ---------- */
 function vConfig(){
