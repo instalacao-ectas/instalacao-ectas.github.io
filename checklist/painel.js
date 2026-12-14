@@ -103,7 +103,7 @@ function toast(m) { const t = h("div", { class: "toast", role: "status", text: m
 
 /* ---------- telas ---------- */
 function topo() {
-  $("#fonte").textContent = D.fonte === "central" ? (D.eu && D.eu.nome ? D.eu.nome + " · " : "") + "Dados da central · " + (D.em ? new Date(D.em).toLocaleString("pt-BR") : "")
+  $("#fonte").textContent = CENTRAL.url && !TOKEN ? "Entre com o seu usuário" : D.fonte === "central" ? (D.eu && D.eu.nome ? D.eu.nome + " · " : "") + "Dados da central · " + (D.em ? new Date(D.em).toLocaleString("pt-BR") : "")
     : D.fonte === "arquivos" ? "Dados salvos neste navegador" : "Checklist de Pré-Instalação";
   pintarFila();
   const ac = [];
