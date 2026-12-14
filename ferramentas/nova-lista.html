@@ -72,6 +72,7 @@
 </div>
 
 <main class="wrap wide stack" id="main" style="padding-top:16px;padding-bottom:48px;gap:14px" hidden>
+  <div class="banner">⚠ <b>Esta tela substitui a lista inteira de todos os kits.</b> Para acrescentar ou tirar ferramentas de um kit, volte ao painel e use o botão 🧰 do kit (Cadastro &gt; Kits).</div>
   <div class="row" style="align-items:flex-end"><div style="flex:1;min-width:240px"><h2 style="margin:0">Refazer a lista de ferramentas</h2><p class="lead" style="margin:4px 0 0">Monte a lista nova kit por kit. Tudo é salvo sozinho (dá para continuar em outro aparelho). Enquanto não clicar em <b>Publicar</b>, os técnicos continuam usando a lista atual.</p></div><span class="salvo" id="salvo" role="status"></span></div>
   <nav class="passos" id="passos" aria-label="Etapas"></nav>
   <section id="etapa"></section>
@@ -342,12 +343,14 @@ function pPublicar(){const itens=S.r.kits.reduce((s,k)=>s+k.itens.length,0),prob
    <span class="mini">• Cada peça passa a ser identificada pelo nº de controle definido por você (sai na etiqueta e é o que o técnico lê).</span>
    <span class="mini">• A foto de cada item vira a foto de cadastro (o técnico vê como referência na conferência).</span>
    <span class="mini">• Patrimônio, foto de cada peça e “exige foto” podem ser completados depois, no painel.</span></div>
-  ${S.confirmar?`<div class="confirma stack" style="gap:8px"><b>Confirmar a publicação da lista nova?</b><span class="mini">${S.r.kits.length} kits, ${itens} itens e ${totalPecas()} peças com etiqueta passam a valer agora para todos os técnicos.</span>
-   <div class="row"><button type="button" class="btn" id="pNao">Ainda não</button><span class="spacer"></span><button type="button" class="btn primary" id="pSim">Sim, publicar agora</button></div></div>`
+  ${S.confirmar?`<div class="confirma stack" style="gap:8px"><b>Confirmar a publicação da lista nova?</b><span class="mini">${S.r.kits.length} kits, ${itens} itens e ${totalPecas()} peças com etiqueta passam a valer agora para todos os técnicos. <b>A lista atual de todos os kits sai de uso</b> (fica guardada na planilha).</span>
+   <label class="field" style="max-width:320px">Para confirmar, digite SUBSTITUIR<input id="pConf" autocomplete="off" autocapitalize="characters" placeholder="SUBSTITUIR"></label>
+   <div class="row"><button type="button" class="btn" id="pNao">Ainda não</button><span class="spacer"></span><button type="button" class="btn primary" id="pSim" disabled>Sim, publicar agora</button></div></div>`
    :`<div class="row"><span class="spacer"></span><button type="button" class="btn primary big" id="pub" ${prob.length?"disabled":""}>Publicar nova lista</button></div>`}</div>`;}
 function aPublicar(){
   if($("pub"))$("pub").onclick=()=>{S.confirmar=true;render();$("pSim").scrollIntoView({behavior:"smooth",block:"center"});};
   if($("pNao"))$("pNao").onclick=()=>{S.confirmar=false;render();};
+  if($("pConf"))$("pConf").oninput=e=>{$("pSim").disabled=e.target.value.trim().toUpperCase()!=="SUBSTITUIR";};
   if($("pSim"))$("pSim").onclick=async()=>{const b=$("pSim");b.disabled=true;b.textContent="Salvando a lista…";
     try{sujo=true;const ok=await salvar();if(!ok){b.disabled=false;b.textContent="Sim, publicar agora";return toast("Não consegui salvar a lista antes de publicar. Confira a conexão.",5000);}
       b.textContent="Publicando (pode levar até 1 minuto)…";

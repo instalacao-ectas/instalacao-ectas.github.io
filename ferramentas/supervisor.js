@@ -16,7 +16,7 @@ const GRUPOS={permanente:"Kit (permanente)",almox:"Almoxarifado",individual:"Ind
 
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("supervisor.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/supervisor\.js\?v=(\d+)/);
-  if(m&&m[1]!=="13"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="14"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 let senha="",D=null;
 const S={tab:"painel",apF:"pendente",ocF:"abertas",uq:"",uKit:"",uOpen:null,arquivos:{},fotosConf:{}};
 
@@ -185,7 +185,7 @@ function vMov(){
       <button type="button" class="btn small" data-mvab>${ab?"Fechar":"Ver o que foi"}</button>
       <div class="mv-l2">${c.local?esc(c.local)+" · ":""}${c.lidas} de ${c.esperadas} etiquetas lidas · ${pend?`<b style="color:var(--bad)">${pend} pendência${pend>1?"s":""}</b>`:"completo"} · ${(c.fotos||[]).length} foto(s) · ${c.assinatura?"assinado":"sem assinatura"} · <span class="chip ${sc}" style="font-size:11px">${sl}</span></div></div>
       ${ab?movDetalhe(c):""}</div>`;}
-  return `<div class="stack"><div class="row" style="align-items:flex-end"><div style="flex:1;min-width:240px"><h2>Movimentação dos kits</h2><p class="lead" style="margin:0">Tudo o que foi <b>retirado</b>, <b>devolvido</b> e <b>conferido</b> no período, e com quem está cada kit agora.</p></div><button type="button" class="btn" id="mvXls">Baixar Excel da movimentação</button></div>
+  return `<div class="stack"><div class="row" style="align-items:flex-end"><div style="flex:1;min-width:240px"><h2>Movimentação dos kits</h2><p class="lead" style="margin:0">Tudo o que foi <b>retirado</b>, <b>devolvido</b> e <b>conferido</b> no período, e com quem está cada kit agora.</p></div><button type="button" class="btn" id="mvFicha">👤 Ficha do técnico</button><button type="button" class="btn" id="mvXls">Baixar Excel da movimentação</button></div>
   <div class="card stack" style="gap:10px"><div class="mv-filtros">
     <label class="field">Período<select id="mvPer">${[[7,"Últimos 7 dias"],[30,"Últimos 30 dias"],[90,"Últimos 90 dias"],[0,"Tudo"]].map(([v,l])=>`<option value="${v}" ${m.per===v?"selected":""}>${l}</option>`).join("")}</select></label>
     <label class="field">Kit<select id="mvKit"><option value="">Todos os kits</option>${kitsF.map(([id,nm])=>`<option value="${esc(id)}" ${m.kit===id?"selected":""}>${esc(nm)}</option>`).join("")}</select></label>
@@ -229,6 +229,7 @@ after.mov=()=>{const m=S.mv;
   $("mvLista").onclick=e=>{const card=e.target.closest("[data-mv]");if(!card)return;const uid=card.dataset.mv;
     if(e.target.closest("[data-mvab]")){m.ab[uid]=!m.ab[uid];render();return;}
     if(e.target.closest("[data-mvaprov]")){S.apF="todas";S.tab="aprov";S.fotosConf[uid]=true;render();const el=document.querySelector(`#apList [data-conf="${CSS.escape(uid)}"]`);if(el){el.scrollIntoView({behavior:"smooth",block:"start"});el.style.boxShadow="0 0 0 3px var(--teal)";}}};
+  $("mvFicha").onclick=()=>{const l=m.tec?((D.conferencias.find(c=>c.tecnico===m.tec)||{}).login||(D.tecnicos.find(t=>t.nome===m.tec)||{}).login):"";formFicha(l);};
   $("mvXls").onclick=async()=>{try{await carregarLib("../lib/xlsx.full.min.js","XLSX");const lista=movFiltradas(false);if(!lista.length)return toast("Nada para baixar com esses filtros.");
     const resumo=lista.map(c=>({"Data":fmtDate(c.criado_em),"Tipo":TIPOS_MOV[c.tipo][0],"Kit":kitById(c.kit)?kitName(c.kit):c.kit_nome,"Técnico":c.tecnico,"Obra / local":c.local,"Etiquetas lidas":c.lidas,"Etiquetas esperadas":c.esperadas,
       "Pendências":confPend(c).map(({t,it,e})=>`${t.desc} ${it.q}/${e} ${CONDS[it.s]||it.s}`).join("; "),"Fotos":(c.fotos||[]).length,"Situação":(ST_CONF[c.status]||[c.status])[0],"Observações":c.obs}));
@@ -448,21 +449,27 @@ function recOc(o,sup){
   <div class="meta">${esc(o.tecnico)} · ${fmtDate(o.criado_em)}</div>${o.descricao?`<div class="mini">${esc(o.descricao)}</div>`:""}
   ${o.foto?(S.arquivos[o.foto]?`<img class="photo" alt="Foto da ocorrência" src="${S.arquivos[o.foto]}">`:`<button type="button" class="linkbtn" data-arq="${esc(o.foto)}" style="align-self:flex-start">Ver foto</button>`):""}
   ${!sup&&o.comentario?`<div class="mini"><b>Supervisor:</b> ${esc(o.comentario)}</div>`:""}
-  ${sup?`<div class="row"><input placeholder="Providência" data-com style="flex:1;min-width:180px" value="${esc(o.comentario)}"><select data-st style="width:auto">${Object.entries(ST_OC).map(([k,[l]])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select><button type="button" class="btn primary small" data-ocsave>Salvar</button></div>`:""}</div>`;
+  ${o.destino||o.prazo||valorOc(o)?`<div class="row" style="gap:6px">${o.destino?`<span class="chip c-info">${DESTINOS[o.destino]}</span>`:""}${o.prazo?`<span class="chip ${o.status!=="resolvida"&&o.prazo<hojeIso()?"c-bad":"c-mute"}">${o.status!=="resolvida"&&o.prazo<hojeIso()?"Prazo vencido · ":"Prazo "}${o.prazo.split("-").reverse().join("/")}</span>`:""}${valorOc(o)?`<span class="chip c-mute">${brl(valorOc(o))}</span>`:""}</div>`:""}
+  ${sup?`<div class="row"><select data-dest style="width:auto" title="Destino da ocorrência">${Object.entries(DESTINOS).map(([k,l])=>`<option value="${k}" ${o.destino===k?"selected":""}>${k?l:"Destino…"}</option>`).join("")}</select><input type="date" data-prazo value="${esc(o.prazo||"")}" title="Prazo da providência" style="width:auto"><input placeholder="Providência" data-com style="flex:1;min-width:180px" value="${esc(o.comentario)}"><select data-st style="width:auto">${Object.entries(ST_OC).map(([k,[l]])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select><button type="button" class="btn primary small" data-ocsave>Salvar</button></div>`:""}</div>`;
 }
 function vOcs(){
   const f=S.ocF,list=D.ocorrencias.filter(o=>f==="todas"||(f==="abertas"?o.status!=="resolvida":o.status==="resolvida")).sort((a,b)=>b.criado_em.localeCompare(a.criado_em)).slice(0,150);
-  return `<div class="stack"><div><h2>Ocorrências e pedidos</h2><p class="lead">Quebras, perdas, furtos, manutenções e pedidos de material. Atualize o andamento para o técnico acompanhar.</p></div>
+  const ab=D.ocorrencias.filter(o=>o.status!=="resolvida"),venc=ab.filter(o=>o.prazo&&o.prazo<hojeIso()),cust=ab.reduce((s,o)=>s+valorOc(o),0);
+  return `<div class="stack"><div class="row" style="align-items:flex-end"><div style="flex:1;min-width:240px"><h2>Ocorrências e pedidos</h2><p class="lead" style="margin:0">Quebras, perdas, faltas, manutenções e pedidos. Defina o destino (comprar, cobrar, repor ou dar baixa) e o prazo, e atualize o andamento para o técnico acompanhar.</p></div><button type="button" class="btn primary" id="ocCompras">🛒 Lista de compras</button></div>
+  <div class="kpis"><div class="kpi ${ab.length?"alert":""}"><span class="label">Em aberto</span><b>${ab.length}</b></div><div class="kpi"><span class="label">Para comprar</span><b>${ab.filter(o=>o.destino==="compra").length}</b></div>
+   <div class="kpi"><span class="label">Cobrar do técnico</span><b>${ab.filter(o=>o.destino==="cobrar").length}</b></div><div class="kpi ${ab.filter(o=>!o.destino).length?"alert":""}"><span class="label">Sem destino</span><b>${ab.filter(o=>!o.destino).length}</b></div>
+   <div class="kpi ${venc.length?"alert":""}"><span class="label">Prazo vencido</span><b>${venc.length}</b></div><div class="kpi"><span class="label">Valor em aberto</span><b style="font-size:18px">${cust?brl(cust):"—"}</b></div></div>
   <div class="seg" id="ocSeg">${[["abertas","Em aberto"],["resolvidas","Resolvidas"],["todas","Todas"]].map(([k,l])=>`<button type="button" data-f="${k}" aria-pressed="${f===k}">${l}</button>`).join("")}</div>
   ${list.length?`<div class="list" id="ocList">${list.map(o=>recOc(o,true)).join("")}</div>`:`<div class="empty">Nenhuma ocorrência ${f==="abertas"?"em aberto":"nesta lista"}.</div>`}</div>`;
 }
 after.ocs=()=>{
   $("ocSeg").onclick=e=>{const b=e.target.closest("[data-f]");if(!b)return;S.ocF=b.dataset.f;render();};
+  $("ocCompras").onclick=()=>formCompras(false);
   const l=$("ocList");if(!l)return;
   l.addEventListener("click",async e=>{
     const a=e.target.closest("[data-arq]");if(a)return verArquivo(a.dataset.arq,a);
     const b=e.target.closest("[data-ocsave]");if(!b)return;const card=b.closest("[data-oc]");b.disabled=true;
-    await acao("atualizarOc",{uid:card.dataset.oc,status:card.querySelector("[data-st]").value,comentario:card.querySelector("[data-com]").value.trim()},"Ocorrência atualizada.");});
+    await acao("atualizarOc",{uid:card.dataset.oc,status:card.querySelector("[data-st]").value,comentario:card.querySelector("[data-com]").value.trim(),destino:card.querySelector("[data-dest]").value,prazo:card.querySelector("[data-prazo]").value},"Ocorrência atualizada.");});
 };
 
 /* ---------- matriz ---------- */
@@ -622,8 +629,10 @@ function vCadastro(){
   const inativas=D.ferramentas.filter(t=>!t.ativa).length;
   const tools=D.ferramentas.filter(t=>t.ativa||S.verInativas).sort((a,b)=>(a.ativa===b.ativa?0:a.ativa?-1:1)||(a.grupo>b.grupo?1:a.grupo<b.grupo?-1:(a.item||999)-(b.item||999)));
   return `<div class="stack"><div><h2>Cadastro</h2><p class="lead">Técnicos, kits e as ferramentas cadastradas. Na coluna Patrimônio (🏷) você cadastra o número de patrimônio de cada peça; na coluna Situação por foto (📷) vê cada peça com a foto de cadastro e a última foto. Clique no quadrado da coluna Foto para cadastrar a foto de cada ferramenta; marque "Exige foto" nas que o técnico deve fotografar em toda conferência e clique em Salvar na linha.</p></div>
-  <div class="card stack" style="border-color:var(--accent)"><div class="row"><h3>Refazer a lista do zero</h3><span class="spacer"></span><a class="btn primary small" href="nova-lista.html">${D.rascunho?"Continuar a lista nova":"Começar lista nova"}</a></div>
-   <p class="mini" style="margin:0">Monte a lista nova kit por kit (nome do kit, ferramentas com foto, quantidade e nº de controle da etiqueta definido por você). Enquanto não publicar, os técnicos continuam com a lista atual.${D.rascunho?` <b>Lista nova em andamento:</b> ${D.rascunho.kits} kit(s), ${D.rascunho.itens} item(ns), salva em ${fmtDate(D.rascunho.atualizado_em)}.`:""}${D.listaPublicada?` Última lista publicada em ${fmtDate(D.listaPublicada)}.`:""}</p></div>
+  <details class="card"><summary style="cursor:pointer;font-weight:700">Opções avançadas: refazer a lista inteira do zero</summary>
+   <div class="stack" style="margin-top:10px"><div class="banner">⚠ Esta opção <b>substitui a lista de todos os kits</b>. Para acrescentar ou tirar ferramentas de um kit, use o botão 🧰 do kit (em Kits, abaixo).</div>
+   <div class="row"><span class="spacer"></span><a class="btn small" href="nova-lista.html">${D.rascunho?"Continuar a lista nova":"Começar lista nova"}</a></div>
+   <p class="mini" style="margin:0">Monte a lista nova kit por kit (nome do kit, ferramentas com foto, quantidade e nº de controle da etiqueta definido por você). Enquanto não publicar, os técnicos continuam com a lista atual.${D.rascunho?` <b>Lista nova em andamento:</b> ${D.rascunho.kits} kit(s), ${D.rascunho.itens} item(ns), salva em ${fmtDate(D.rascunho.atualizado_em)}.`:""}${D.listaPublicada?` Última lista publicada em ${fmtDate(D.listaPublicada)}.`:""}</p></div></details>
   <div class="card stack"><div class="row"><h3>Técnicos (usuários do app)</h3><span class="spacer"></span><a class="btn small" href="../supervisor.html">Cadastrar no Diário de Obra</a></div>
    <p class="mini" style="margin:0">Os técnicos entram com o mesmo usuário e senha do Diário de Obra. Para cadastrar, trocar senha ou desativar, use o Painel do Diário de Obra: vale para os dois aplicativos.</p>
    ${ts.length?`<div class="tablebox"><table><thead><tr><th>Usuário</th><th>Nome</th><th>Situação</th><th></th></tr></thead><tbody id="tecRows">${ts.map(t=>`<tr data-login="${esc(t.login)}"><td><code class="k">${esc(t.login)}</code></td><td>${esc(t.nome)}</td><td>${t.ativo?`<span class="chip c-ok">Ativo</span>`:`<span class="chip c-mute">Desativado</span>`}</td><td></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Nenhum técnico cadastrado no Diário de Obra.</div>`}</div>
@@ -633,7 +642,7 @@ function vCadastro(){
    </tbody></table></div></div>
   <div class="card stack"><div class="row"><h3>Ferramentas (${D.ferramentas.filter(t=>t.ativa).length})</h3><span class="spacer"></span><button type="button" class="btn primary small" id="addToolKit">+ Nova ferramenta para um kit</button><button type="button" class="btn small" id="addTool" title="Item de almoxarifado ou individual (pedido, fora da conferência)">+ Item de almoxarifado</button></div>
    <p class="mini" style="margin:0">Mostra só o que está cadastrado hoje. Para tirar ou pôr ferramentas num kit, use o botão 🧰 do kit (em Kits, acima).${inativas?` <button type="button" class="linkbtn" id="verInat">${S.verInativas?"Esconder":"Mostrar"} ${inativas} ferramenta(s) inativa(s) da lista antiga</button>`:""}</p>
-   <div class="tablebox"><table><thead><tr><th>Foto</th><th class="num">Item</th><th>Descrição</th><th>Kits (qtd)</th><th>Grupo</th><th>Situação</th><th title="Número de patrimônio de cada peça desta ferramenta">Patrimônio</th><th title="Situação de cada peça com a foto de cadastro e a última foto">Situação por foto</th><th title="O técnico precisa fotografar cada peça desta ferramenta na conferência">Exige foto</th><th></th></tr></thead><tbody id="toolRows">
+   <div class="tablebox"><table><thead><tr><th>Foto</th><th class="num">Item</th><th>Descrição</th><th>Kits (qtd)</th><th>Grupo</th><th>Situação</th><th title="Número de patrimônio de cada peça desta ferramenta">Patrimônio</th><th title="Situação de cada peça com a foto de cadastro e a última foto">Situação por foto</th><th title="O técnico precisa fotografar cada peça desta ferramenta na conferência">Exige foto</th><th title="Valor unitário, para o custo das faltas e a lista de compras">Valor (R$)</th><th></th></tr></thead><tbody id="toolRows">
    ${tools.map(t=>`<tr data-t="${t.id}"><td style="width:56px"><button type="button" class="cadfoto" data-ftool title="${t.foto?"Ver ou trocar a foto":"Adicionar foto de cadastro"}" aria-label="Foto de ${esc(t.desc)}">${t.foto?(S.arquivos[t.foto]&&S.arquivos[t.foto]!=="x"?`<img src="${S.arquivos[t.foto]}" alt="">`:"🖼"):"＋"}</button></td><td style="width:74px"><input data-f="item" type="number" value="${t.item??""}"></td><td style="min-width:240px"><input data-f="desc" value="${esc(t.desc)}"></td><td style="min-width:130px">${t.grupo==="permanente"?(()=>{const ks=kitsDaFerr(t);return ks.length?ks.map(([k,q])=>`<div class="mini" style="white-space:nowrap"><b>${esc(k.nome)}</b>: ${q}</div>`).join(""):`<span class="mini">sem kit</span>`;})():`<input data-f="qtd" type="number" min="0" value="${t.qtd}" style="width:76px" title="Quantidade padrão">`}</td>
     <td style="width:170px"><select data-f="grupo">${Object.entries(GRUPOS).map(([k,l])=>`<option value="${k}" ${t.grupo===k?"selected":""}>${l}</option>`).join("")}</select></td>
     <td style="width:130px"><select data-f="ativa"><option value="1" ${t.ativa?"selected":""}>Ativa</option><option value="0" ${!t.ativa?"selected":""}>Inativa</option></select></td>
@@ -642,6 +651,7 @@ function vCadastro(){
       const man=ps.filter(p=>p.situacao==="manutencao").length,bx=ps.filter(p=>p.situacao==="baixada").length;
       return `<button type="button" class="btn small" data-sitfoto title="Ver a situação de cada peça por foto">📷 ${ult?dataCurta(ult.em):"ver"}</button>${man||bx?`<div class="mini" style="margin-top:3px">${man?`<span style="color:var(--warn)">${man} em manutenção</span>`:""}${man&&bx?" · ":""}${bx?`${bx} baixada${bx>1?"s":""}`:""}</div>`:""}`;})()}</td>
     <td style="width:90px;text-align:center"><input type="checkbox" data-exige ${t.exigeFoto?"checked":""} aria-label="Exige foto na conferência" style="width:20px;height:20px"></td>
+    <td style="width:104px"><input data-f="valor" inputmode="decimal" value="${t.valor?String(t.valor).replace(".",","):""}" placeholder="0,00" style="width:92px"></td>
     <td style="white-space:nowrap"><button type="button" class="btn small" data-savet>Salvar</button> <button type="button" class="btn small bad" data-delt>Excluir</button></td></tr>`).join("")}
    </tbody></table></div></div></div>`;
 }
@@ -692,6 +702,117 @@ after.cadastro=()=>{
     const del=e.target.closest("[data-delt]");if(del){if(del.dataset.c!=="1"){del.dataset.c="1";del.textContent="Confirmar exclusão";return;}await acao("ferramentaExcluir",{id:row.dataset.t},"Ferramenta excluída.");}});
 };
 
+/* ---------- valores, lista de compras, WhatsApp, termo em PDF e ficha do técnico ---------- */
+const brl=v=>"R$ "+(Number(v)||0).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+const valorOc=o=>((toolById(o.ferramenta)||{}).valor||0)*(Number(o.qtd)||1);
+const DESTINOS={"":"Sem providência definida",compra:"Comprar",cobrar:"Cobrar do técnico",reposicao:"Repor do estoque",baixa:"Dar baixa"};
+const hojeIso=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const waLink=txt=>"https://wa.me/?text="+encodeURIComponent(txt);
+const APP_URL="https://instalacao-ectas.github.io/";
+function waEntrega(e){return waLink(`Olá, ${e.tecnico}! O ${e.kit_nome} foi entregue para você${e.local?" ("+e.local+")":""}. Abra o app Controle de Ferramentas, confira as peças e assine para receber: ${APP_URL}`);}
+function waPeriodica(e){return waLink(`Olá, ${e.tecnico}! A conferência periódica do ${e.kit_nome} está vencendo. Faça pelo app Controle de Ferramentas: ${APP_URL}`);}
+function waDevolucao(e){return waLink(`Olá, ${e.tecnico}! O prazo para devolver o ${e.kit_nome} era ${e.prazo.split("-").reverse().join("/")}. Combine a devolução e registre pelo app Controle de Ferramentas: ${APP_URL}`);}
+// lista de compras: faltas e ocorrências em aberto marcadas como "Comprar" (e, se quiser, as sem providência)
+function formCompras(incluirSem){
+  const os=D.ocorrencias.filter(o=>o.status!=="resolvida"&&(o.destino==="compra"||(incluirSem&&!o.destino)));
+  const g={};os.forEach(o=>{const k=o.ferramenta||o.ferramenta_desc;const x=g[k]||(g[k]={desc:o.ferramenta_desc,qtd:0,valor:(toolById(o.ferramenta)||{}).valor||0,kits:new Set(),prazo:""});x.qtd+=Number(o.qtd)||1;if(o.kit_nome)x.kits.add(o.kit_nome);if(o.prazo&&(!x.prazo||o.prazo<x.prazo))x.prazo=o.prazo;});
+  const ls=Object.values(g).sort((a,b)=>a.desc.localeCompare(b.desc,"pt")),total=ls.reduce((s,x)=>s+x.qtd*x.valor,0);
+  const texto="Lista de compras · Controle de Ferramentas ECTAS · "+new Date().toLocaleDateString("pt-BR")+"\n\n"+ls.map(x=>`- ${x.qtd} x ${x.desc}${x.valor?` (${brl(x.valor)} cada)`:""}${x.prazo?` · até ${x.prazo.split("-").reverse().join("/")}`:""}`).join("\n")+(total?`\n\nTotal estimado: ${brl(total)}`:"");
+  abrirModal(`<h3 style="margin:0">Lista de compras</h3>
+   <span class="mini">Ocorrências em aberto com a providência <b>Comprar</b>, somadas por ferramenta. Ao comprar e repor, marque a ocorrência como resolvida.</span>
+   <label class="check"><input type="checkbox" id="lcSem" ${incluirSem?"checked":""}> Incluir também as ocorrências ainda sem providência definida</label>
+   ${ls.length?`<div class="tablebox" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Ferramenta</th><th class="num">Qtd</th><th class="num">Valor unit.</th><th class="num">Total</th><th>Kits</th><th>Prazo</th></tr></thead><tbody>
+    ${ls.map(x=>`<tr><td>${esc(x.desc)}</td><td class="num">${x.qtd}</td><td class="num">${x.valor?brl(x.valor):"—"}</td><td class="num">${x.valor?brl(x.qtd*x.valor):"—"}</td><td class="mini">${esc([...x.kits].join(", "))}</td><td>${x.prazo?x.prazo.split("-").reverse().join("/"):""}</td></tr>`).join("")}
+    </tbody></table></div><div class="row"><b>Total estimado: ${total?brl(total):"cadastre os valores em Cadastro > Ferramentas"}</b></div>`:`<div class="empty">Nada para comprar agora. Marque “Comprar” nas ocorrências que precisam de compra.</div>`}
+   <div class="row" style="gap:6px"><button type="button" class="btn" data-fechar>Fechar</button><span class="spacer"></span>${ls.length?`<button type="button" class="btn" id="lcCopiar">Copiar texto</button><a class="btn" id="lcMail" href="mailto:?subject=${encodeURIComponent("Lista de compras de ferramentas")}&body=${encodeURIComponent(texto)}">Enviar por e-mail</a><button type="button" class="btn primary" id="lcXls">Baixar Excel</button>`:""}</div>`);
+  $("lcSem").onchange=e=>formCompras(e.target.checked);
+  if(!ls.length)return;
+  $("lcCopiar").onclick=async()=>{try{await navigator.clipboard.writeText(texto);toast("Lista copiada. Cole no e-mail ou no WhatsApp do setor de compras.");}catch(e){toast("Não consegui copiar. Use Baixar Excel.");}};
+  $("lcXls").onclick=async()=>{try{await carregarLib("../lib/xlsx.full.min.js","XLSX");const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(ls.map(x=>({"Ferramenta":x.desc,"Quantidade":x.qtd,"Valor unitário (R$)":x.valor||"","Total (R$)":x.valor?x.qtd*x.valor:"","Kits":[...x.kits].join(", "),"Prazo":x.prazo?x.prazo.split("-").reverse().join("/"):""}))),"Compras");
+    baixar(new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})]),`lista-de-compras-${hoje()}.xlsx`);}catch(e){toast(e.message);}};
+}
+// termo de responsabilidade: lista do que o técnico recebeu, pendências conhecidas e a assinatura dele
+async function imagemDataUrl(src){const r=await fetch(src);const b=await r.blob();return await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(b);});}
+async function termoPdf(e){
+  const c=confByUid(e.conf_receb);if(!c)throw new Error("O técnico ainda não conferiu e recebeu este kit no app.");
+  await carregarLib("../lib/jspdf.umd.min.js","jspdf");
+  if(c.assinatura&&!S.arquivos[c.assinatura])await baixarArq(c.assinatura);
+  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"}),W=210,M=16;let y=16;
+  try{const logo=await imagemDataUrl("../logo.png");doc.addImage(logo,"PNG",M,y-4,34,12);}catch(x){}
+  doc.setFont("helvetica","bold");doc.setFontSize(15);doc.setTextColor(0,43,73);doc.text("Termo de responsabilidade de ferramentas",W-M,y+3,{align:"right"});
+  y+=14;doc.setDrawColor(0,115,168);doc.setLineWidth(.8);doc.line(M,y,W-M,y);y+=8;
+  doc.setTextColor(20,20,20);doc.setFontSize(10.5);
+  const lin=(r,v)=>{doc.setFont("helvetica","bold");doc.text(r,M,y);doc.setFont("helvetica","normal");doc.text(doc.splitTextToSize(String(v||"—"),W-2*M-38),M+38,y);y+=6;};
+  lin("Kit:",e.kit_nome);lin("Técnico:",e.tecnico);lin("Obra / local:",e.local||c.local);lin("Entregue em:",fmtDate(e.entregue_em)+(e.entregue_por&&e.entregue_por!=="Supervisor"?" ("+e.entregue_por+")":""));
+  lin("Recebido em:",fmtDate(c.criado_em));if(e.prazo)lin("Devolver até:",e.prazo.split("-").reverse().join("/"));
+  y+=3;doc.setFont("helvetica","bold");doc.setFillColor(0,43,73);doc.setTextColor(255,255,255);doc.rect(M,y-4.5,W-2*M,7,"F");
+  doc.text("Ferramenta",M+2,y);doc.text("Qtd",M+112,y);doc.text("Nº de controle",M+124,y);doc.text("Estado",W-M-2,y,{align:"right"});y+=6;
+  doc.setTextColor(20,20,20);doc.setFont("helvetica","normal");doc.setFontSize(9.5);
+  const its=itensConf(c);let z=0;
+  for(const {t,it} of its){const cods=Object.entries(c.pecas||{}).filter(([k,v])=>(pecaBy(k)||{}).ferramenta===t.id&&v!=="falta").map(([k])=>k).join(", ");
+    const nome=doc.splitTextToSize(t.desc,104),cl=doc.splitTextToSize(cods||"—",44),h=Math.max(nome.length,cl.length)*4.4+1.6;
+    if(y+h>270){doc.addPage();y=18;}
+    if(z++%2){doc.setFillColor(242,245,248);doc.rect(M,y-4,W-2*M,h,"F");}
+    doc.text(nome,M+2,y);doc.text(String(it.q),M+112,y);doc.text(cl,M+124,y);doc.text(it.q===0?"Não recebido":it.s==="ok"?"Conforme":(CONDS[it.s]||it.s),W-M-2,y,{align:"right"});y+=h;}
+  doc.setFontSize(10);
+  if(e.pendencias&&e.pendencias.length){if(y>240){doc.addPage();y=18;}y+=4;doc.setFont("helvetica","bold");doc.text("Pendências já conhecidas na entrega (não cobradas do técnico):",M,y);y+=5;doc.setFont("helvetica","normal");
+    for(const p of e.pendencias){const l=doc.splitTextToSize("• "+p,W-2*M);if(y+l.length*4.5>275){doc.addPage();y=18;}doc.text(l,M,y);y+=l.length*4.5;}}
+  if(y>220){doc.addPage();y=18;}y+=6;
+  const termo="Declaro que recebi as ferramentas relacionadas acima, conferidas peça por peça, e assumo a responsabilidade pela guarda, conservação e uso adequado, comprometendo-me a devolvê-las nas mesmas condições ou a comunicar imediatamente qualquer perda, dano ou furto pelo aplicativo Controle de Ferramentas.";
+  const tl=doc.splitTextToSize(termo,W-2*M);doc.text(tl,M,y);y+=tl.length*5+8;
+  const sig=c.assinatura&&S.arquivos[c.assinatura]&&S.arquivos[c.assinatura]!=="x"?S.arquivos[c.assinatura]:"";
+  if(sig){try{doc.addImage(sig,"JPEG",M,y,70,24);}catch(x){}}
+  y+=26;doc.setDrawColor(60,60,60);doc.setLineWidth(.3);doc.line(M,y,M+80,y);doc.line(W-M-80,y,W-M,y);y+=5;
+  doc.text(e.tecnico+" (técnico)",M,y);doc.text("Supervisor",W-M-80,y);y+=5;doc.setFontSize(8.5);doc.setTextColor(96,96,96);
+  doc.text("Assinado no aplicativo em "+fmtDate(c.criado_em)+".",M,y);
+  doc.text("ECTAS Saneamento · Controle de Ferramentas",W/2,290,{align:"center"});
+  return doc.output("datauristring");
+}
+async function baixarTermo(uid,btn){
+  const e=(D.entregas||[]).find(x=>x.uid===uid);if(!e)return;const t=btn?btn.textContent:"";
+  try{if(btn){btn.disabled=true;btn.textContent="Gerando…";}
+    const uri=await termoPdf(e),b64=uri.split(",")[1];
+    const bytes=Uint8Array.from(atob(b64),ch=>ch.charCodeAt(0));
+    baixar(new Blob([bytes],{type:"application/pdf"}),`termo-${e.kit_nome}-${e.tecnico}.pdf`.replace(/[^\w.-]+/g,"-"));
+    const r=await chamar("termoSalvar",{uid,pdf:b64});if(r.ok){e.termo=r.termo;toast("Termo baixado e guardado na pasta do Drive.",4000);}else toast(r.erro||"Termo baixado, mas não consegui guardar no Drive.",5000);}
+  catch(x){toast(x.message,5000);}finally{if(btn){btn.disabled=false;btn.textContent=t;}}
+}
+// ficha do técnico: kits, conferências, atrasos e faltas
+function fichaTecnico(login,nome){
+  const ents=(D.entregas||[]).filter(e=>e.login===login||(!e.login&&e.tecnico===nome)).sort((a,b)=>b.entregue_em.localeCompare(a.entregue_em));
+  const confs=D.conferencias.filter(c=>c.login===login||(!c.login&&c.tecnico===nome));
+  const ocs=D.ocorrencias.filter(o=>o.login===login||(!o.login&&o.tecnico===nome));
+  const porTipo=t=>confs.filter(c=>c.tipo===t).length;
+  // atrasos: intervalos maiores que o prazo sem conferência enquanto o kit estava com ele
+  let atrasos=0,periodos=0;
+  for(const e of ents){if(!["com_tecnico","devolucao","fechada"].includes(e.status)||!e.recebido_em)continue;periodos++;
+    const fim=e.devolvido_em||e.fechado_em||new Date().toISOString();
+    const ds=[e.recebido_em,...confs.filter(c=>c.kit===e.kit&&c.criado_em>e.recebido_em&&c.criado_em<=fim).map(c=>c.criado_em).sort(),fim];
+    for(let i=1;i<ds.length;i++)if((new Date(ds[i])-new Date(ds[i-1]))/864e5>D.prazo)atrasos++;}
+  const faltas=ocs.filter(o=>o.tipo==="Falta na devolução"),abertas=ocs.filter(o=>o.status!=="resolvida");
+  const valorFaltas=faltas.reduce((s,o)=>s+valorOc(o),0),valorAbertas=abertas.reduce((s,o)=>s+valorOc(o),0);
+  const agora=ents.filter(e=>ENT_ABERTAS.includes(e.status));
+  return `<div class="stack" style="gap:10px"><h3 style="margin:0">Ficha do técnico · ${esc(nome)}</h3>
+   <div class="kpis"><div class="kpi"><span class="label">Kits com ele agora</span><b>${agora.length}</b></div><div class="kpi"><span class="label">Entregas recebidas</span><b>${periodos}</b></div>
+    <div class="kpi"><span class="label">Conferências</span><b>${confs.length}</b></div><div class="kpi ${atrasos?"alert":""}"><span class="label">Periódicas atrasadas</span><b>${atrasos}</b></div>
+    <div class="kpi ${faltas.length?"alert":""}"><span class="label">Faltas na devolução</span><b>${faltas.length}</b></div><div class="kpi ${abertas.length?"alert":""}"><span class="label">Ocorrências em aberto</span><b>${abertas.length}</b></div></div>
+   <div class="mini">Retiradas: <b>${porTipo("Retirada do kit")}</b> · periódicas: <b>${porTipo("Conferência periódica")}</b> · devoluções: <b>${porTipo("Devolução do kit")}</b>${valorFaltas?` · valor das faltas na devolução: <b>${brl(valorFaltas)}</b>`:""}${valorAbertas?` · em aberto: <b>${brl(valorAbertas)}</b>`:""}</div>
+   ${agora.length?`<div class="mini"><b>Com ele agora:</b> ${agora.map(e=>`${esc(e.kit_nome)} (desde ${fmtDia(e.recebido_em||e.entregue_em)})`).join(", ")}</div>`:""}
+   <div class="tablebox" style="max-height:40vh;overflow:auto"><table><thead><tr><th>Kit</th><th>Entregue</th><th>Recebido</th><th>Devolvido</th><th>Situação</th><th></th></tr></thead><tbody>
+    ${ents.slice(0,30).map(e=>`<tr><td>${esc(e.kit_nome)}</td><td>${fmtDia(e.entregue_em)}</td><td>${fmtDia(e.recebido_em)}</td><td>${fmtDia(e.devolvido_em||e.fechado_em)}</td><td class="mini">${{aguardando:"Aguardando recebimento",com_tecnico:"Com ele",devolucao:"Devolução a receber",fechada:"Encerrada",cancelada:"Cancelada"}[e.status]||e.status}</td><td>${e.conf_receb?`<button type="button" class="btn small" data-termo="${esc(e.uid)}">Termo PDF</button>`:""}</td></tr>`).join("")||`<tr><td colspan="6" class="mini">Nenhuma entrega registrada ainda.</td></tr>`}
+   </tbody></table></div>
+   ${ocs.length?`<b>Ocorrências</b><ul class="diffs" style="margin:0">${ocs.slice().sort((a,b)=>b.criado_em.localeCompare(a.criado_em)).slice(0,12).map(o=>`<li>${fmtDia(o.criado_em)} · ${esc(o.tipo)} · ${esc(o.ferramenta_desc)}${o.qtd>1?" ×"+o.qtd:""} · ${(ST_OC[o.status]||ST_OC.aberta)[0]}${o.destino?" · "+DESTINOS[o.destino]:""}</li>`).join("")}</ul>`:""}</div>`;
+}
+function formFicha(login){
+  const ts=[...new Map([...D.tecnicos.map(t=>[t.login,t.nome]),...(D.entregas||[]).map(e=>[e.login,e.tecnico]),...D.conferencias.filter(c=>c.login).map(c=>[c.login,c.tecnico])]).entries()].sort((a,b)=>a[1].localeCompare(b[1],"pt"));
+  if(!login&&ts.length)login=ts[0][0];const nome=(ts.find(t=>t[0]===login)||[login,login])[1];
+  abrirModal(`<div class="row"><label class="field" style="max-width:320px">Técnico<select id="fiTec">${ts.map(([l,n])=>`<option value="${esc(l)}" ${l===login?"selected":""}>${esc(n)}</option>`).join("")}</select></label><span class="spacer"></span><button type="button" class="btn small" data-fechar>Fechar</button></div>
+   ${ts.length?fichaTecnico(login,nome):`<div class="empty">Nenhum técnico ainda.</div>`}`);
+  $("fiTec").onchange=e=>formFicha(e.target.value);
+  document.querySelectorAll("#modal [data-termo]").forEach(b=>b.onclick=()=>baixarTermo(b.dataset.termo,b));
+}
+
 /* ---------- entrega do kit: quadro, entregar, receber devolução e inventário ---------- */
 const ENT_ABERTAS=["aguardando","com_tecnico","devolucao"];
 const entAberta=kitId=>(D.entregas||[]).filter(e=>e.kit===kitId&&ENT_ABERTAS.includes(e.status)).sort((a,b)=>b.entregue_em.localeCompare(a.entregue_em))[0]||null;
@@ -708,9 +829,9 @@ function vQuadro(){
    ${col("disponivel","Disponível",x=>`<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">${ferrDoKit(x.k.id).length} ferramentas · ${x.k.tecnicos.length?esc(x.k.tecnicos.length+" técnico(s) autorizado(s)"):`<span style="color:var(--bad)">ninguém autorizado</span>`}</span>${periodicaTxt(x.k)}
      <div class="row" style="gap:6px"><button type="button" class="btn primary small" data-qent>Entregar kit</button><button type="button" class="btn small" data-qinv>Inventário</button></div></div>`)}
    ${col("aguardando","Aguardando recebimento",x=>`<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">Entregue a <b>${esc(x.e.tecnico)}</b> ${agoTxt(x.e.entregue_em)}${x.e.local?" · "+esc(x.e.local):""}</span><span class="mini">Ainda não conferiu e recebeu no app.</span>
-     <div class="row" style="gap:6px"><button type="button" class="btn small" data-qcanc data-uid="${esc(x.e.uid)}">Cancelar entrega</button></div></div>`)}
+     <div class="row" style="gap:6px"><a class="btn small" href="${waEntrega(x.e)}" target="_blank" rel="noopener">📲 Avisar</a><button type="button" class="btn small" data-qcanc data-uid="${esc(x.e.uid)}">Cancelar entrega</button></div></div>`)}
    ${col("com_tecnico","Com técnico",x=>`<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">Com <b>${esc(x.e.tecnico)}</b> desde ${fmtDia(x.e.recebido_em||x.e.entregue_em)}${x.e.local?" · "+esc(x.e.local):""}</span>${/sem entrega/.test(x.e.entregue_por)?`<span class="mini">Retirado pelo técnico, sem entrega no painel.</span>`:""}${periodicaTxt(x.k)}${prazoTxt(x.e)}
-     <div class="row" style="gap:6px"><button type="button" class="btn small" data-qrec data-uid="${esc(x.e.uid)}" title="Receber o kit de volta mesmo sem a devolução do técnico">Receber kit</button><button type="button" class="btn small" data-qinv>Inventário</button></div></div>`)}
+     <div class="row" style="gap:6px"><button type="button" class="btn small" data-qtermo data-uid="${esc(x.e.uid)}">Termo PDF</button>${(()=>{const c=lastConf(x.k.id),resta=c?D.prazo-diasDesde(c.criado_em):-1;return resta<=1?`<a class="btn small" href="${waPeriodica(x.e)}" target="_blank" rel="noopener">📲 Cobrar periódica</a>`:"";})()}${x.e.prazo&&x.e.prazo<hojeIso()?`<a class="btn small" href="${waDevolucao(x.e)}" target="_blank" rel="noopener">📲 Cobrar devolução</a>`:""}<button type="button" class="btn small" data-qrec data-uid="${esc(x.e.uid)}" title="Receber o kit de volta mesmo sem a devolução do técnico">Receber kit</button><button type="button" class="btn small" data-qinv>Inventário</button></div></div>`)}
    ${col("devolucao","Devolução a conferir",x=>{const p=linhasDevolucao(x.e).L.length;return `<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">Devolvido por <b>${esc(x.e.tecnico)}</b> ${agoTxt(x.e.devolvido_em)}</span><span class="mini">${p?`<b style="color:var(--bad)">${p} diferença(s) em relação ao recebimento</b>`:"Voltou como foi recebido"}</span>
      <div class="row" style="gap:6px"><button type="button" class="btn primary small" data-qrec data-uid="${esc(x.e.uid)}">Receber devolução</button></div></div>`;})}
    </div></div>`;
@@ -799,6 +920,7 @@ after.painel=()=>{const q=$("quadroKits");if(!q)return;
     if(e.target.closest("[data-qent]"))return formEntregar(kid);
     if(e.target.closest("[data-qinv]"))return formInventario(kid);
     const rec=e.target.closest("[data-qrec]");if(rec)return formReceberDev(rec.dataset.uid);
+    const tm=e.target.closest("[data-qtermo]");if(tm)return baixarTermo(tm.dataset.uid,tm);
     const cc=e.target.closest("[data-qcanc]");if(cc){if(cc.dataset.c!=="1"){cc.dataset.c="1";cc.textContent="Confirmar cancelamento";return;}cc.disabled=true;await acao("entregaCancelar",{uid:cc.dataset.uid},"Entrega cancelada. O kit voltou para Disponível.");}};
 };
 
@@ -921,7 +1043,9 @@ function vConfig(){
   return `<div class="stack"><div><h2>Configurações</h2></div>
   <div class="card stack"><h3>Aviso diário por e-mail</h3><p class="mini" style="margin:0">De segunda a sábado: kits com conferência atrasada, pendências da última conferência, conferências a aprovar e ocorrências abertas.</p>
    <div class="fields"><label class="field">E-mails (separados por vírgula)<input id="cEmails" value="${esc(c.emails||"")}"></label><label class="field">Horário<select id="cHora">${Array.from({length:24},(_,h)=>`<option value="${h}" ${c.hora===h?"selected":""}>${String(h).padStart(2,"0")}:00</option>`).join("")}</select></label></div>
-   <div class="row"><span class="chip ${c.ativo?"c-ok":"c-mute"}">${c.ativo?"Ativo":"Desligado"}</span><span class="spacer"></span><button type="button" class="btn" id="cTeste">Enviar teste agora</button><button type="button" class="btn primary" id="cSalvar">Salvar aviso</button></div></div>
+   <div class="row"><span class="chip ${c.ativo?"c-ok":"c-mute"}">${c.ativo?"Ativo":"Desligado"}</span><span class="spacer"></span><button type="button" class="btn" id="cTeste">Enviar teste agora</button><button type="button" class="btn primary" id="cSalvar">Salvar aviso</button></div>
+   <p class="mini" style="margin:0"><b>Resumo semanal:</b> toda segunda-feira às 7h, para os mesmos e-mails: onde está cada kit, periódicas vencidas, devoluções atrasadas, movimentação da semana, faltas em aberto por destino e o valor estimado.</p>
+   <div class="row"><span class="spacer"></span><button type="button" class="btn" id="cResumo">Enviar resumo semanal de teste</button></div></div>
   <div class="card stack"><h3>Senha do painel</h3><p class="mini" style="margin:0">O painel usa a mesma senha do Painel do Diário de Obra. Para trocar a senha ou o e-mail de recuperação, use as Configurações do Diário de Obra: vale para os dois.</p>
    <div class="row"><span class="spacer"></span><a class="btn" href="../supervisor.html">Abrir o Painel do Diário de Obra</a></div></div>
   <div class="card stack"><h3>Cópia de segurança</h3><p class="mini" style="margin:0">Toda segunda-feira às 3h a planilha é copiada para o Google Drive (ficam as 12 mais recentes). Última cópia: ${b.ultimo?fmtDate(b.ultimo):"ainda não feita"}.</p>
@@ -932,6 +1056,7 @@ after.config=()=>{
   $("cSalvar").onclick=()=>acao("configSalvar",{config:{emails:$("cEmails").value,hora:+$("cHora").value}},"Aviso salvo.");
   $("cTeste").onclick=async()=>{try{const r=await chamar("emailTeste");toast(r.ok?"E-mail de teste enviado para "+r.enviado+".":r.erro,5000);}catch(e){toast(e.message);}};
   $("bAgora").onclick=()=>acao("backupAgora",{},"Cópia de segurança feita.");
+  $("cResumo").onclick=async()=>{try{const r=await chamar("resumoTeste");toast(r.ok?"Resumo de teste enviado para "+r.enviado+".":r.erro,5000);}catch(e){toast(e.message);}};
 };
 
 /* ---------- início ---------- */
