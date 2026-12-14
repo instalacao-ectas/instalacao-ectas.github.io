@@ -218,3 +218,13 @@ footer.rod{padding-block:8px 28px;text-align:center;font-size:12px;color:var(--m
 .nf-nums input.err{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}
 .nf-destino{border:2px solid var(--accent);border-radius:12px;padding:12px 14px}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
+
+/* quadro dos kits */
+.quadro{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.qcol{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--surface-2);display:flex;flex-direction:column;gap:8px}
+.qcol h4{margin:0;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.qkit{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface);display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+/* app do técnico: entrega */
+.ent-banner{border:2px solid #1F9D55;border-radius:12px;padding:12px;background:#E9F7EF;color:#0F3D24;display:flex;flex-direction:column;gap:6px}
+.kitpick button[disabled]{opacity:.55;cursor:not-allowed}
+.kitpick .st{font-size:11.5px;font-weight:800}

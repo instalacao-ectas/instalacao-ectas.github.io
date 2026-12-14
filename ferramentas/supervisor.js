@@ -16,7 +16,7 @@ const GRUPOS={permanente:"Kit (permanente)",almox:"Almoxarifado",individual:"Ind
 
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("supervisor.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/supervisor\.js\?v=(\d+)/);
-  if(m&&m[1]!=="12"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="13"){const k="fer-recarregou-sup-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 let senha="",D=null;
 const S={tab:"painel",apF:"pendente",ocF:"abertas",uq:"",uKit:"",uOpen:null,arquivos:{},fotosConf:{}};
 
@@ -119,7 +119,8 @@ function vPainel(){
   const pendAp=D.conferencias.filter(c=>c.status==="pendente").length,openOc=D.ocorrencias.filter(o=>o.status!=="resolvida").length;
   const faltas=st.reduce((s,x)=>s+(x.pend||[]).length,0),late=st.filter(x=>x.label==="Conferência atrasada"||x.label==="Sem conferência").length;
   const ult=[...D.conferencias.map(c=>({k:"c",x:c})),...D.ocorrencias.map(o=>({k:"o",x:o}))].sort((a,b)=>b.x.criado_em.localeCompare(a.x.criado_em)).slice(0,6);
-  return `<div class="stack"><div><h2>Situação dos kits</h2><p class="lead">Última conferência de cada kit, pendências e ocorrências em aberto. Prazo entre conferências: ${D.prazo} dias.</p></div>
+  return `<div class="stack"><div><h2>Situação dos kits</h2><p class="lead">Com quem está cada kit, última conferência, pendências e ocorrências em aberto. Prazo entre conferências: ${D.prazo} dias.</p></div>
+  <div id="quadroKits">${vQuadro()}</div>
   <div class="kpis"><div class="kpi"><span class="label">Kits</span><b>${st.length}</b></div>
   <div class="kpi ${pendAp?"alert":""}"><span class="label">Aguardando aprovação</span><b>${pendAp}</b></div>
   <div class="kpi ${openOc?"alert":""}"><span class="label">Ocorrências abertas</span><b>${openOc}</b></div>
@@ -689,6 +690,116 @@ after.cadastro=()=>{
     if(e.target.closest("[data-savet]")){const v={id:row.dataset.t};row.querySelectorAll("[data-f]").forEach(i=>v[i.dataset.f]=i.value.trim());v.ativa=v.ativa==="1";v.exigeFoto=row.querySelector("[data-exige]").checked;v.item=v.item===""?"":Number(v.item);v.qtd=v.qtd===undefined?toolById(row.dataset.t).qtd:Math.max(0,Number(v.qtd)||0);
       if(!v.desc)return toast("Informe a descrição.");await acao("ferramentaSalvar",{ferramenta:v},"Ferramenta salva.");}
     const del=e.target.closest("[data-delt]");if(del){if(del.dataset.c!=="1"){del.dataset.c="1";del.textContent="Confirmar exclusão";return;}await acao("ferramentaExcluir",{id:row.dataset.t},"Ferramenta excluída.");}});
+};
+
+/* ---------- entrega do kit: quadro, entregar, receber devolução e inventário ---------- */
+const ENT_ABERTAS=["aguardando","com_tecnico","devolucao"];
+const entAberta=kitId=>(D.entregas||[]).filter(e=>e.kit===kitId&&ENT_ABERTAS.includes(e.status)).sort((a,b)=>b.entregue_em.localeCompare(a.entregue_em))[0]||null;
+const confByUid=uid=>D.conferencias.find(c=>c.uid===uid)||null;
+function situacaoKit(k){const e=entAberta(k.id);return {e,st:e?e.status:"disponivel"};}
+function periodicaTxt(k){const c=lastConf(k.id);if(!c)return `<span class="mini" style="color:var(--bad)">Nenhuma conferência ainda</span>`;
+  const resta=D.prazo-diasDesde(c.criado_em);return `<span class="mini" style="color:${resta<0?"var(--bad)":resta<=2?"var(--warn)":"inherit"}">Periódica: ${resta<0?`venceu há ${-resta} dia${resta===-1?"":"s"}`:resta===0?"vence hoje":`vence em ${resta} dia${resta===1?"":"s"}`}</span>`;}
+function vQuadro(){
+  const ks=kitsAtivos().map(k=>({k,...situacaoKit(k)}));
+  const col=(st,tit,f)=>{const xs=ks.filter(x=>x.st===st);return `<div class="qcol"><h4>${tit} <span class="mini">(${xs.length})</span></h4>${xs.map(f).join("")||`<span class="mini">Nenhum</span>`}</div>`;};
+  const prazoTxt=e=>e.prazo?`<span class="mini" style="color:${e.prazo<new Date().toISOString().slice(0,10)?"var(--bad)":"inherit"}">Devolver até ${e.prazo.split("-").reverse().join("/")}</span>`:"";
+  return `<div class="card stack" style="gap:10px"><div class="row"><h3 style="margin:0">Quadro dos kits</h3><span class="spacer"></span><span class="mini">Entrega → recebimento pelo técnico → conferências → devolução → você recebe de volta</span></div>
+   <div class="quadro">
+   ${col("disponivel","Disponível",x=>`<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">${ferrDoKit(x.k.id).length} ferramentas · ${x.k.tecnicos.length?esc(x.k.tecnicos.length+" técnico(s) autorizado(s)"):`<span style="color:var(--bad)">ninguém autorizado</span>`}</span>${periodicaTxt(x.k)}
+     <div class="row" style="gap:6px"><button type="button" class="btn primary small" data-qent>Entregar kit</button><button type="button" class="btn small" data-qinv>Inventário</button></div></div>`)}
+   ${col("aguardando","Aguardando recebimento",x=>`<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">Entregue a <b>${esc(x.e.tecnico)}</b> ${agoTxt(x.e.entregue_em)}${x.e.local?" · "+esc(x.e.local):""}</span><span class="mini">Ainda não conferiu e recebeu no app.</span>
+     <div class="row" style="gap:6px"><button type="button" class="btn small" data-qcanc data-uid="${esc(x.e.uid)}">Cancelar entrega</button></div></div>`)}
+   ${col("com_tecnico","Com técnico",x=>`<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">Com <b>${esc(x.e.tecnico)}</b> desde ${fmtDia(x.e.recebido_em||x.e.entregue_em)}${x.e.local?" · "+esc(x.e.local):""}</span>${/sem entrega/.test(x.e.entregue_por)?`<span class="mini">Retirado pelo técnico, sem entrega no painel.</span>`:""}${periodicaTxt(x.k)}${prazoTxt(x.e)}
+     <div class="row" style="gap:6px"><button type="button" class="btn small" data-qrec data-uid="${esc(x.e.uid)}" title="Receber o kit de volta mesmo sem a devolução do técnico">Receber kit</button><button type="button" class="btn small" data-qinv>Inventário</button></div></div>`)}
+   ${col("devolucao","Devolução a conferir",x=>{const p=linhasDevolucao(x.e).L.length;return `<div class="qkit" data-qk="${x.k.id}"><b>${esc(x.k.nome)}</b><span class="mini">Devolvido por <b>${esc(x.e.tecnico)}</b> ${agoTxt(x.e.devolvido_em)}</span><span class="mini">${p?`<b style="color:var(--bad)">${p} diferença(s) em relação ao recebimento</b>`:"Voltou como foi recebido"}</span>
+     <div class="row" style="gap:6px"><button type="button" class="btn primary small" data-qrec data-uid="${esc(x.e.uid)}">Receber devolução</button></div></div>`;})}
+   </div></div>`;
+}
+function formEntregar(kitId){
+  const k=kitById(kitId);if(!k)return;
+  const tecs=D.tecnicos.filter(t=>t.ativo&&k.tecnicos.includes(t.login));
+  const pend=[...D.ocorrencias.filter(o=>o.kit===k.id&&o.status!=="resolvida").map(o=>`${esc(o.ferramenta_desc||"Item")}${o.codigo?" ("+esc(o.codigo)+")":""}: ${esc(o.tipo)}${o.qtd>1?" · "+o.qtd:""}`),
+    ...D.pecas.filter(p=>p.kit===k.id&&p.situacao==="manutencao").map(p=>`${esc((toolById(p.ferramenta)||{}).desc||"Peça")} (${esc(p.codigo)}): em manutenção`)];
+  const ocupado=l=>{const e=(D.entregas||[]).find(x=>x.login===l&&ENT_ABERTAS.includes(x.status));return e?e.kit_nome:"";};
+  abrirModal(`<h3 style="margin:0">Entregar ${esc(k.nome)} ao técnico</h3>
+   ${tecs.length?`<div class="fields"><label class="field">Técnico<select id="enTec">${tecs.length>1?`<option value="">Escolha…</option>`:""}${tecs.map(t=>`<option value="${esc(t.login)}">${esc(t.nome)}${ocupado(t.login)?" · já está com "+esc(ocupado(t.login)):""}</option>`).join("")}</select></label>
+    <label class="field">Obra / local<input id="enLocal" maxlength="120" value="${esc(k.local||"")}" placeholder="Ex.: ETE Jardim Paulista"></label></div>
+   <div class="fields"><label class="field">Devolver até (opcional)<input id="enPrazo" type="date"></label><label class="field">Observação para o técnico<input id="enObs" maxlength="500" placeholder="Ex.: a furadeira voltou da manutenção"></label></div>`
+   :`<div class="banner">Ninguém está autorizado neste kit. Marque o técnico em Cadastro &gt; Kits &gt; Editar e volte aqui.</div>`}
+   ${pend.length?`<div class="banner info"><b>Pendências conhecidas deste kit (${pend.length})</b>: vão junto na entrega e aparecem para o técnico, para não serem cobradas dele. Não impedem a entrega (compra de ferramenta pode demorar).<ul class="diffs" style="margin-top:6px">${pend.slice(0,12).map(x=>`<li>${x}</li>`).join("")}${pend.length>12?`<li>e mais ${pend.length-12}</li>`:""}</ul></div>`:""}
+   <div class="mini">O kit fica <b>aguardando recebimento</b> até o técnico conferir e assinar no app. Enquanto isso, nenhum outro técnico consegue retirar este kit.</div>
+   <div class="msg" id="enMsg" role="status"></div>
+   <div class="row"><button type="button" class="btn" data-fechar>Cancelar</button><span class="spacer"></span>${tecs.length?`<button type="button" class="btn primary" id="enGo">Entregar kit</button>`:""}</div>`);
+  if(!tecs.length)return;
+  $("enGo").onclick=async()=>{const l=$("enTec").value;if(!l){$("enMsg").className="msg err";$("enMsg").textContent="Escolha o técnico.";return;}
+    const t=tecs.find(x=>x.login===l);$("enGo").disabled=true;
+    const r=await acao("entregaCriar",{kit:k.id,login:l,tecnico:t?t.nome:l,local:$("enLocal").value.trim(),prazo:$("enPrazo").value,obs:$("enObs").value.trim()},`${k.nome} entregue a ${t?t.nome:l}. Aguardando o recebimento no app.`);
+    if(r)fecharModal();else $("enGo").disabled=false;};
+}
+// linhas para o recebimento da devolução: o que saiu (recebimento) × o que o técnico devolveu
+function linhasDevolucao(e){
+  const base=confByUid(e.conf_receb)||confsOrd().find(c=>c.kit===e.kit&&c.tipo==="Retirada do kit"&&c.criado_em<=(e.devolvido_em||"9"))||null;
+  const dev=confByUid(e.conf_dev);const L=[];
+  const ids=[...new Set([...Object.keys((base&&base.itens)||{}),...Object.keys((dev&&dev.itens)||{})])];
+  const ferrIds=ids.length?ids:ferrDoKit(e.kit).map(t=>t.id);
+  for(const id of ferrIds){const t=toolById(id);if(!t)continue;const bi=base&&base.itens[id],di=dev&&dev.itens[id];
+    const saiu=bi?bi.q:qtdNoKit(t,e.kit);const cods=Object.entries((dev||base||{}).pecas||{}).filter(([c])=>(pecaBy(c)||{}).ferramenta===id);
+    if(!dev){L.push({t,codigo:"",saiu,devolveu:"—",estado:"",opts:[["voltou","Voltou"],["faltou","Não voltou (vira ocorrência)"]],def:"voltou",qtd:1,todos:true});continue;}
+    if(cods.length){for(const [c,v] of cods){if(v==="ok"||v==="man")continue;
+        // peça que já faltava (ou já estava danificada) quando o técnico recebeu não é cobrada dele
+        const vb=base&&base.pecas?base.pecas[c]:"ok";if(vb==="falta"||(vb==="dan"&&v==="dan"))continue;
+        L.push({t,codigo:c,saiu:1,devolveu:v==="falta"?0:1,estado:CONDS[v]||v,opts:v==="dan"?[["manutencao","Mandar para manutenção"],["voltou","Está boa"],["faltou","Não voltou (vira ocorrência)"]]:[["faltou","Não voltou (vira ocorrência)"],["voltou","Voltou (o técnico não leu)"]],def:v==="dan"?"manutencao":"faltou",qtd:1});}
+      continue;}
+    if(di&&(di.q<saiu||di.s!=="ok"))L.push({t,codigo:"",saiu,devolveu:di.q,estado:CONDS[di.s]||di.s,opts:[["faltou",`Faltou ${Math.max(1,saiu-di.q)} (vira ocorrência)`],["voltou","Voltou tudo"]],def:di.q<saiu?"faltou":"voltou",qtd:Math.max(1,saiu-di.q)});}
+  return {base,dev,L};
+}
+function formReceberDev(uid){
+  const e=(D.entregas||[]).find(x=>x.uid===uid);if(!e)return;const {base,dev,L}=linhasDevolucao(e);
+  abrirModal(`<h3 style="margin:0">${dev?"Receber devolução":"Receber kit de volta"} · ${esc(e.kit_nome)}</h3>
+   <span class="mini">${dev?`Devolvido por ${esc(e.tecnico)} em ${fmtDate(dev.criado_em)}`:`${esc(e.tecnico)} não registrou a devolução no app. Confira o kit e marque o que não voltou.`}${base?` · comparação com o recebimento de ${fmtDate(base.criado_em)}`:""}</span>
+   ${L.length?`<div class="tablebox" style="max-height:55vh;overflow:auto"><table><thead><tr><th>Ferramenta</th><th class="num">Saiu</th><th class="num">Devolveu</th><th>Você confere</th></tr></thead><tbody id="rdRows">
+    ${L.map((x,i)=>`<tr data-i="${i}"><td>${esc(x.t.desc)}${x.codigo?` <code class="k">${esc(x.codigo)}</code>`:""}</td><td class="num">${x.saiu}</td><td class="num"${x.devolveu===0||(typeof x.devolveu==="number"&&x.devolveu<x.saiu)?' style="color:var(--bad);font-weight:800"':""}>${x.devolveu}${x.estado&&x.estado!=="Conforme"?" · "+esc(x.estado):""}</td>
+     <td><select data-ac>${x.opts.map(([v,l])=>`<option value="${v}" ${v===x.def?"selected":""}>${l}</option>`).join("")}</select></td></tr>`).join("")}
+    ${dev?`<tr><td class="mini" colspan="4">O restante voltou sem diferença.</td></tr>`:""}</tbody></table></div>`:`<div class="mini" style="color:#1F7A4D;font-weight:700">✓ Voltou tudo o que o técnico recebeu. O que já faltava no recebimento não é cobrado dele.</div>`}
+   <label class="field">Observação<input id="rdObs" maxlength="300" placeholder="Ex.: a trena ficou na obra, técnico vai trazer"></label>
+   <div class="mini">O que não voltou vira ocorrência aberta em nome de ${esc(e.tecnico)}: dá para resolver depois (reposição, compra ou baixa), sem travar a próxima entrega. O kit volta para <b>Disponível</b>.</div>
+   <div class="row"><button type="button" class="btn" data-fechar>Cancelar</button><span class="spacer"></span><button type="button" class="btn primary" id="rdGo">Confirmar recebimento</button></div>`);
+  $("rdGo").onclick=async()=>{const itens=[...document.querySelectorAll("#rdRows tr[data-i]")].map(tr=>{const x=L[+tr.dataset.i];return {ferramenta:x.t.id,codigo:x.codigo,acao:tr.querySelector("[data-ac]").value,qtd:x.qtd};}).filter(i=>i.acao!=="voltou");
+    $("rdGo").disabled=true;const r=await acao("entregaFechar",{uid:e.uid,itens,obs:$("rdObs").value.trim()},"Kit recebido de volta. Está disponível para nova entrega.");
+    if(r){fecharModal();if(r.faltas)toast(`${r.faltas} falta(s) viraram ocorrência.`,4500);}else $("rdGo").disabled=false;};
+}
+// inventário do supervisor: confere o kit sem o técnico (auditoria)
+function formInventario(kitId){
+  const k=kitById(kitId);if(!k)return;const ts=ferrDoKit(kitId);const ok={};
+  const draw=()=>{const ps=ts.flatMap(t=>pecasNoKit(t.id,kitId).map(p=>({t,p})));const n=ps.filter(x=>ok[x.p.codigo]).length;
+    abrirModal(`<h3 style="margin:0">Inventário do supervisor · ${esc(k.nome)}</h3>
+     <span class="mini">Confira o kit pessoalmente. Leia as etiquetas com a câmera ou marque na lista. Fica no histórico como "Inventário do supervisor".</span>
+     <div class="row" style="gap:8px"><button type="button" class="btn primary" id="ivLer">📷 Ler etiquetas</button><span class="mini"><b>${n}</b> de ${ps.length} peças com etiqueta</span></div>
+     <div class="tablebox" style="max-height:52vh;overflow:auto"><table><thead><tr><th>Ferramenta</th><th>Peças / quantidade</th></tr></thead><tbody>
+     ${ts.map(t=>{const us=pecasNoKit(t.id,kitId);return `<tr><td>${esc(t.desc)}</td><td>${us.length?us.map(p=>`<label class="row" style="display:inline-flex;gap:4px;margin:2px 8px 2px 0"><input type="checkbox" data-iv="${esc(p.codigo)}" ${ok[p.codigo]?"checked":""}><code class="k">${esc(p.codigo)}</code></label>`).join(""):`<input type="number" min="0" data-ivq="${t.id}" value="${ok["q:"+t.id]??qtdNoKit(t,kitId)}" style="width:70px"> de ${qtdNoKit(t,kitId)}`}</td></tr>`;}).join("")}
+     </tbody></table></div>
+     <label class="field">Observação<input id="ivObs" maxlength="500" value="${esc(ok.obs||"")}"></label>
+     <div class="row"><button type="button" class="btn" data-fechar>Cancelar</button><span class="spacer"></span><button type="button" class="btn primary" id="ivGo">Salvar inventário</button></div>`);
+    document.querySelectorAll("[data-iv]").forEach(c=>c.onchange=()=>{ok[c.dataset.iv]=c.checked;});
+    document.querySelectorAll("[data-ivq]").forEach(i=>i.oninput=()=>{ok["q:"+i.dataset.ivq]=Math.max(0,+i.value||0);});
+    $("ivObs").oninput=e=>ok.obs=e.target.value;
+    $("ivLer").onclick=async()=>{for(;;){const x=await lerCodigo("Leia a etiqueta (Fechar para terminar)");if(!x)break;const c=normCode(x),p=pecaBy(c);
+      if(!p){toast(`${c}: etiqueta não cadastrada.`);continue;}if(p.kit!==kitId){toast(`${c} é de outro kit (${kitName(p.kit)||"sem kit"}).`,3500);continue;}ok[c]=true;toast(`✓ ${c} · ${(toolById(p.ferramenta)||{}).desc||""}`);}draw();};
+    $("ivGo").onclick=async()=>{const itens={},pecas={};let lidas=0,esp=0,pend=0;
+      for(const t of ts){const us=pecasNoKit(t.id,kitId);
+        if(us.length){let q=0;us.forEach(p=>{pecas[p.codigo]=ok[p.codigo]?"ok":"falta";if(ok[p.codigo]){q++;lidas++;}esp++;});itens[t.id]={q,s:q<us.length?"falta":"ok",e:us.length};}
+        else{const e=qtdNoKit(t,kitId),q=ok["q:"+t.id]??e;itens[t.id]={q,s:q<e?"falta":"ok",e};}
+        if(itens[t.id].s!=="ok")pend++;}
+      $("ivGo").disabled=true;const r=await acao("inventarioSalvar",{kit:kitId,itens,pecas,lidas,esperadas:esp,pendencias:pend,obs:ok.obs||""},pend?`Inventário salvo com ${pend} pendência(s).`:"Inventário salvo: kit completo.");
+      if(r)fecharModal();else $("ivGo").disabled=false;};};
+  draw();
+}
+after.painel=()=>{const q=$("quadroKits");if(!q)return;
+  q.onclick=async e=>{const card=e.target.closest("[data-qk]");if(!card)return;const kid=card.dataset.qk;
+    if(e.target.closest("[data-qent]"))return formEntregar(kid);
+    if(e.target.closest("[data-qinv]"))return formInventario(kid);
+    const rec=e.target.closest("[data-qrec]");if(rec)return formReceberDev(rec.dataset.uid);
+    const cc=e.target.closest("[data-qcanc]");if(cc){if(cc.dataset.c!=="1"){cc.dataset.c="1";cc.textContent="Confirmar cancelamento";return;}cc.disabled=true;await acao("entregaCancelar",{uid:cc.dataset.uid},"Entrega cancelada. O kit voltou para Disponível.");}};
 };
 
 /* ---------- ferramentas de cada kit: ver, adicionar e remover ---------- */

@@ -6,7 +6,7 @@ const CENTRAL=window.CENTRAL_FERRAMENTAS||{};
 const temCentral=()=>!!(CENTRAL.url&&CENTRAL.chave);
 /* se o site foi atualizado e esta página ainda é a versão anterior guardada no navegador, recarrega sozinha uma vez */
 (async()=>{try{const h=await fetch("index.html",{cache:"no-store"}).then(r=>r.text());const m=h.match(/app\.js\?v=(\d+)/);
-  if(m&&m[1]!=="9"){const k="fer-recarregou-app-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
+  if(m&&m[1]!=="10"){const k="fer-recarregou-app-"+m[1];if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");location.reload();}}}catch(e){}})();
 
 const TIPOS_CONF=["Retirada do kit","Devolução do kit","Conferência periódica"];
 const CONDS={ok:"Conforme",dan:"Danificada",man:"Em manutenção",falta:"Faltando"};
@@ -172,7 +172,7 @@ async function chamar(o,semToken){
 }
 async function atualizarDados(){
   if(!temCentral()||!navigator.onLine||!lerSessao()||bloqueado())return;
-  try{const r=await chamar({acao:"dados"});if(r.ok){S.dados={ferramentas:r.ferramentas,kits:r.kits,pecas:r.pecas,prazo:r.prazo,em:new Date().toISOString()};await kvPut("dados",S.dados);
+  try{const r=await chamar({acao:"dados"});if(r.ok){S.dados={ferramentas:r.ferramentas,kits:r.kits,pecas:r.pecas,prazo:r.prazo,entregas:r.entregas||[],ultConf:r.ultConf||{},em:new Date().toISOString()};await kvPut("dados",S.dados);
     const s=lerSessao();if(s&&r.usuario&&r.usuario.nome!==s.nome)gravarSessao({...s,nome:r.usuario.nome});schedule();}}catch(e){}
 }
 async function atualizarMeus(){
@@ -247,6 +247,27 @@ function render(){
 }
 const after={};
 
+const fmtQuando=iso=>{try{const d=new Date(iso),h=new Date();const mesmo=d.toDateString()===h.toDateString();return (mesmo?"hoje":"em "+d.toLocaleDateString("pt-BR"))+" às "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});}catch(e){return "";}};
+/* ---------- entrega do kit: o que cada técnico pode fazer em cada kit ---------- */
+const entDoKit=kitId=>(D().entregas||[]).find(e=>e.kit===kitId)||null;
+function situacaoApp(k){
+  const e=entDoKit(k.id),eu=(lerSessao()||{}).usuario;
+  if(!e)return {st:"livre",tipos:TIPOS_CONF};
+  const meu=e.login===eu;
+  if(e.status==="aguardando")return meu?{st:"receber",e,tipos:["Retirada do kit"]}:{st:"outro",e,tipos:[],txt:`Entregue a ${e.tecnico}`};
+  if(e.status==="com_tecnico")return meu?{st:"comigo",e,tipos:["Conferência periódica","Devolução do kit"]}:{st:"outro",e,tipos:[],txt:`Com ${e.tecnico}`};
+  return meu?{st:"devolvido",e,tipos:["Retirada do kit","Conferência periódica"],txt:"Devolvido, aguardando o supervisor"}:{st:"devolvido",e,tipos:["Retirada do kit","Conferência periódica"],txt:`Devolvido por ${e.tecnico}`};
+}
+// dias que faltam para a conferência periódica (negativo = vencida)
+function diasPeriodica(kitId){const u=(D().ultConf||{})[kitId];if(!u)return null;return (D().prazo||7)-Math.floor((Date.now()-new Date(u).getTime())/864e5);}
+function txtPeriodica(n){return n==null?"nenhuma conferência ainda":n<0?`venceu há ${-n} dia${n===-1?"":"s"}`:n===0?"vence hoje":`vence em ${n} dia${n===1?"":"s"}`;}
+// depois de enviar, já mostra a nova situação do kit (a central confirma ao sincronizar)
+function ajustarEntregaLocal(kitId,tipo){const e=entDoKit(kitId),eu=(lerSessao()||{}).usuario;if(!S.dados)return;
+  if(e&&e.login===eu&&e.status==="aguardando"&&tipo==="Retirada do kit")e.status="com_tecnico";
+  else if(e&&e.login===eu&&e.status==="com_tecnico"&&tipo==="Devolução do kit")e.status="devolucao";
+  else if(!e&&tipo==="Retirada do kit")(S.dados.entregas=S.dados.entregas||[]).push({kit:kitId,login:eu,tecnico:(lerSessao()||{}).nome||eu,status:"com_tecnico",entregue_em:new Date().toISOString()});
+  (S.dados.ultConf=S.dados.ultConf||{})[kitId]=new Date().toISOString();kvPut("dados",S.dados).catch(()=>{});}
+
 /* ---------- conferência ---------- */
 function novoRascunho(kitId){
   const itens={};for(const t of perm())itens[t.id]={q:qk(t,kitId),s:"ok"};
@@ -286,14 +307,24 @@ function refFotoBtn(t,u){const id=(u&&u.foto)||(t&&t.foto);return id?`<button ty
 function vConferir(){
   const ks=kitsMeus();
   if(!ks.length)return `<div class="empty">Você não está liberado para conferir nenhum kit. Peça ao supervisor para cadastrar seu nome no kit.</div>`;
-  if(!S.draft||!ks.find(k=>k.id===S.draft.kitId))S.draft=novoRascunho(ks[0].id);
-  const d=S.draft,M=modelo(d),temCod=M.rows.some(r=>!r.manual);
+  const sit={};ks.forEach(k=>sit[k.id]=situacaoApp(k));
+  const usaveis=ks.filter(k=>sit[k.id].tipos.length);
+  if(!usaveis.length)return `<div class="stack"><div class="banner info">${ks.map(k=>`<b>${esc(k.nome)}</b>: ${esc(sit[k.id].txt||"")}`).join("<br>")}</div><p class="lead">No momento nenhum kit está com você. Quando o supervisor entregar um kit, ele aparece aqui para você conferir e receber.</p></div>`;
+  if(!S.draft||!usaveis.find(k=>k.id===S.draft.kitId)){const pref=usaveis.find(k=>sit[k.id].st==="receber")||usaveis.find(k=>sit[k.id].st==="comigo")||usaveis[0];S.draft=novoRascunho(pref.id);}
+  const d=S.draft,sd=sit[d.kitId];if(!sd.tipos.includes(d.tipo))d.tipo=sd.tipos[0];
+  const M=modelo(d),temCod=M.rows.some(r=>!r.manual);
+  const receber=ks.filter(k=>sit[k.id].st==="receber"),comigo=ks.filter(k=>sit[k.id].st==="comigo");
   const shown=M.rows.filter(r=>!S.filterPend||r.pend);
   return `<div class="stack">
   ${navigator.onLine?"":`<div class="banner info">Sem internet. Pode conferir normalmente: o registro fica na fila do celular e vai sozinho para a central quando o sinal voltar.</div>`}
+  ${receber.map(k=>{const e=sit[k.id].e;return `<div class="ent-banner"><b>📦 Kit entregue para você: ${esc(k.nome)}</b><span class="mini">Entregue pelo supervisor ${fmtQuando(e.entregue_em)}${e.local?" · "+esc(e.local):""}${e.prazo?" · devolver até "+e.prazo.split("-").reverse().join("/"):""}</span>${e.obs?`<span class="mini"><b>Recado:</b> ${esc(e.obs)}</span>`:""}
+    ${e.pendencias&&e.pendencias.length?`<span class="mini"><b>Já conhecido pelo supervisor (não é cobrado de você):</b></span><ul class="diffs" style="margin:0">${e.pendencias.slice(0,10).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
+    <span class="mini">Confira cada peça e assine para receber. O que faltar fica registrado na entrega.</span>${d.kitId===k.id&&d.tipo==="Retirada do kit"?`<span class="mini"><b>↓ Conferência aberta abaixo.</b></span>`:`<button type="button" class="btn primary" data-receber="${k.id}">Conferir e receber</button>`}</div>`;}).join("")}
+  ${comigo.map(k=>{const n=diasPeriodica(k.id),e=sit[k.id].e;return `<div class="card stack" style="gap:4px;padding:12px${n!=null&&n<=2?";border-color:#D08A1E":""}"><div class="row"><b>${esc(k.nome)}</b><span class="spacer"></span><span class="chip c-info">Com você</span></div>
+    <span class="mini">Conferência periódica: <b style="color:${n!=null&&n<0?"#C4320A":n!=null&&n<=2?"#B54708":"inherit"}">${txtPeriodica(n)}</b>${e.prazo?` · devolver até ${e.prazo.split("-").reverse().join("/")}`:""}</span></div>`;}).join("")}
   <div><h2>Conferência de kit</h2><p class="lead">Leia o QR Code da etiqueta de cada ferramenta. O que não for lido até o envio fica registrado como <b>faltando</b>.</p></div>
-  <div class="field"><span class="label">1. Kit</span><div class="kitpick">${ks.map(k=>`<button type="button" data-kit="${k.id}" aria-pressed="${d.kitId===k.id}"><b>${esc(k.nome)}</b><span>${esc(k.responsavel||"Sem responsável")}${k.local?" · "+esc(k.local):""}</span></button>`).join("")}</div></div>
-  <div class="field"><span class="label">2. Tipo de registro</span><div class="seg" id="tipoSeg">${TIPOS_CONF.map(t=>`<button type="button" data-tipo="${esc(t)}" aria-pressed="${d.tipo===t}">${t}</button>`).join("")}</div></div>
+  <div class="field"><span class="label">1. Kit</span><div class="kitpick">${ks.map(k=>{const x=sit[k.id],lb={receber:"Entregue para você",comigo:"Com você",livre:"",devolvido:x.txt||"",outro:x.txt||""}[x.st];return `<button type="button" data-kit="${k.id}" aria-pressed="${d.kitId===k.id}" ${x.tipos.length?"":"disabled"}><b>${esc(k.nome)}</b><span>${lb?`<span class="st" style="color:${x.st==="outro"?"#C4320A":"#1F7A4D"}">${esc(lb)}</span> · `:""}${esc(k.responsavel||"Sem responsável")}${k.local?" · "+esc(k.local):""}</span></button>`;}).join("")}</div></div>
+  <div class="field"><span class="label">2. Tipo de registro</span><div class="seg" id="tipoSeg">${sd.tipos.map(t=>`<button type="button" data-tipo="${esc(t)}" aria-pressed="${d.tipo===t}">${t}</button>`).join("")}</div></div>
   <label class="field">Obra / local de uso<input id="fLocal" value="${esc(d.local)}" placeholder="Ex.: ETE Joinville, cliente X"></label>
   <div class="field"><span class="label">3. Leitura das etiquetas</span>
   ${temCod?`<div class="card stack">
@@ -357,7 +388,8 @@ function digitado(){const i=$("csIn");const v=i.value.trim();if(!v)return;i.valu
   if(r.tipo==="ok"){const b=document.querySelector(`[data-u="${CSS.escape(c)}"] [data-foto]`);if(b)b.scrollIntoView({behavior:"smooth",block:"center"});return;}const n=$("csIn");if(n)n.focus({preventScroll:true});}
 after.conferir=()=>{
   const d=S.draft;if(!d)return;stickyConf();
-  document.querySelectorAll("[data-kit]").forEach(b=>b.onclick=()=>{if(b.dataset.kit===d.kitId)return;const keep={local:d.local,tipo:d.tipo};S.draft=Object.assign(novoRascunho(b.dataset.kit),keep);salvarRascunho();render();});
+  document.querySelectorAll("[data-receber]").forEach(b=>b.onclick=()=>{const keep={local:d.local};S.draft=Object.assign(novoRascunho(b.dataset.receber),keep,{tipo:"Retirada do kit"});salvarRascunho();render();});
+  document.querySelectorAll("[data-kit]").forEach(b=>b.onclick=()=>{if(b.disabled||b.dataset.kit===d.kitId)return;const keep={local:d.local,tipo:d.tipo};S.draft=Object.assign(novoRascunho(b.dataset.kit),keep);salvarRascunho();render();});
   $("tipoSeg").onclick=e=>{const b=e.target.closest("[data-tipo]");if(!b)return;d.tipo=b.dataset.tipo;salvarRascunho();$("tipoSeg").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));};
   $("fLocal").oninput=e=>{d.local=e.target.value;salvarRascunho();};$("fObs").oninput=e=>{d.obs=e.target.value;salvarRascunho();};
   $("fAceite").onchange=e=>{d.aceite=e.target.checked;salvarRascunho();};
@@ -413,6 +445,7 @@ async function enviarConf(){
     resumo:{kit_nome:kitName(d.kitId),tipo:d.tipo,local:d.local,lidas:M.done,esperadas:M.req,pendencias:pend,itens,pecas,alheias:[...d.alheias],nfotos:fotos.length},
     dados:{uid,criado_em:agora,kit:d.kitId,tipo:d.tipo,local:d.local.trim(),obs:d.obs.trim(),itens,pecas,alheias:[...d.alheias],lidas:M.done,esperadas:M.req,pendencias:pend,assinatura:d.sig.split(",")[1],fotos}};
   try{await filaPut(reg);}catch(e){return toast("Não consegui guardar no celular (memória cheia?). Tente de novo.");}
+  ajustarEntregaLocal(d.kitId,d.tipo);
   ls.set("fer-local",d.local.trim());
   S.draft=null;await kvPut("rascunho",null);S.fila=await filaAll();S.tab="meus";render();window.scrollTo(0,0);
   toast(navigator.onLine?"Conferência salva. Enviando à central…":"Conferência salva no celular. Vai para a central quando houver sinal.",4000);
