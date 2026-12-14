@@ -1072,9 +1072,6 @@ function salvarRasc() {
 let timerRender = null;
 function renderDepois() { clearTimeout(timerRender); timerRender = setTimeout(render, 220); }
 
-/* ---------- início (no fim do arquivo: todas as funções e constantes já existem) ---------- */
-render();
-if (CENTRAL.url && SENHA && NOME) carregarCentral();
 
 /* =====================================================================
    MATERIAL FALTANDO: destaque no painel, aba Materiais e PDF para compras
@@ -1257,3 +1254,7 @@ async function pdfCompras(itens, op) {
   doc.text("Supervisor: " + (NOME || ""), M, y + 4); doc.text("Compras: recebido em ____/____/______", W - M - 80, y + 4);
   const n = doc.getNumberOfPages(); for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(7); doc.setTextColor(...CINZA); doc.text(`${op.sr} · página ${p} de ${n}`, W - M, 292, { align: "right" }); }
   return { doc, nome: `${op.sr}-reposicao-materiais.pdf` }; }
+
+/* ---------- início (no fim do arquivo: todas as funções e constantes já existem) ---------- */
+render();
+if (CENTRAL.url && SENHA && NOME) carregarCentral();
