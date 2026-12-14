@@ -120,10 +120,12 @@ function render() {
   if (!CENTRAL.url) kids.push(blocoImportar());
   if (UI.form) { m.replaceChildren(...kids, telaForm(UI.form === "nova" ? null : D.obras[UI.form])); return; }
   if (UI.obra && D.obras[UI.obra]) { m.replaceChildren(...kids, telaObra(D.obras[UI.obra])); return; }
+  const fx = faixaFaltas(); if (fx) kids.push(fx);
   kids.push(kpis());
-  kids.push(h("div", { class: "tabs", role: "tablist" }, [["obras", "Obras"], ["pend", "Pendências" + (pendencias().length ? " " + pendencias().length : "")], ["mes", "Mês a mês"], ["tec", "Técnicos"], ["itens", "Itens"], ...(CENTRAL.url ? [["acesso", "Acesso"]] : [])].map(([k, t]) =>
+  const nNovos = faltas().filter(f => f.sit === "novo").length;
+  kids.push(h("div", { class: "tabs", role: "tablist" }, [["obras", "Obras"], ["materiais", "Materiais" + (nNovos ? " " + nNovos : "")], ["pend", "Pendências" + (pendencias().length ? " " + pendencias().length : "")], ["mes", "Mês a mês"], ["tec", "Técnicos"], ["itens", "Itens"], ...(CENTRAL.url ? [["acesso", "Acesso"]] : [])].map(([k, t]) =>
     h("button", { role: "tab", "aria-selected": String(UI.aba === k), onclick: () => { UI.aba = k; render(); } }, t))));
-  kids.push(UI.aba === "mes" ? telaMes() : UI.aba === "tec" ? telaTecnicos() : UI.aba === "itens" ? telaItens() : UI.aba === "pend" ? telaPendencias() : UI.aba === "acesso" ? telaAcesso() : telaObras());
+  kids.push(UI.aba === "materiais" ? telaMateriais() : UI.aba === "mes" ? telaMes() : UI.aba === "tec" ? telaTecnicos() : UI.aba === "itens" ? telaItens() : UI.aba === "pend" ? telaPendencias() : UI.aba === "acesso" ? telaAcesso() : telaObras());
   m.replaceChildren(...kids); }
 
 function telaSenha(m) {
@@ -155,6 +157,8 @@ function kpis() {
     c(rs.filter(r => r.lib.t === "LIBERADA").length, "Liberadas, aguardando", "ok"), c(rs.filter(r => r.lib.t === "MOBILIZADA").length, "Mobilizadas", "mob"),
     c(lista.filter(o => statusCampo(o).k === "analisar").length, "Checklists para analisar", "mob"),
     c(lista.filter(o => !planejamento(o).liberada).length, "Aguardando autorização ao campo", "warn"),
+    (() => { const ab = abertas(); const el = c(ab.length, `Material faltando · ${new Set(ab.map(f => f.o.id)).size} obra(s)`, ab.length ? "bad kpi-falta" : "");
+      el.style.cursor = "pointer"; el.title = "Abrir a aba Materiais"; el.onclick = () => { UI.aba = "materiais"; UI.mfiltro = ab.some(f => f.sit === "novo") ? "novo" : "todos"; render(); }; return el; })(),
     c(pendencias().filter(p => p.venc).length, "Pendências vencidas", "bad"),
     c(lista.filter(o => !o.dataRealMob && o.previsaoMob && dias(o.previsaoMob, hoje()) >= 0 && dias(o.previsaoMob, hoje()) <= 7 && resumo(o).pendMob > 0).length, "Mobilizam em 7 dias com pendência", "bad")); }
 
@@ -167,6 +171,7 @@ function telaObras() {
   const lista = obras().map(o => ({ o, r: resumo(o) })).filter(({ o, r }) => {
       if (UI.filtro === "ativas") return !encerrada(o); if (UI.filtro === "naolib") return !encerrada(o) && r.lib.t === "NÃO LIBERADA";
       if (UI.filtro === "lib") return !encerrada(o) && r.lib.t === "LIBERADA"; if (UI.filtro === "mob") return r.lib.t === "MOBILIZADA";
+      if (UI.filtro === "mat") return abertas().some(f => f.o.id === o.id);
       if (UI.filtro === "atras") return r.atras > 0; if (UI.filtro === "analisar") return statusCampo(o).k === "analisar"; return true; })
     .filter(({ o }) => !q || [o.id, o.nome, o.cliente, o.cidade, o.respEctas, o.tecnico].join(" ").toLowerCase().includes(q));
   const linhas = lista.map(({ o, r }) => { const falta = mobPrev(o) && !o.dataRealMob ? dias(mobPrev(o), hoje()) : null;
@@ -176,6 +181,10 @@ function telaObras() {
       h("td", { class: "n", text: falta == null ? "" : (falta >= 0 ? falta + "d" : (-falta) + "d atrás"), style: falta != null && falta <= 7 && r.pendMob ? "color:var(--bad);font-weight:700" : "" }),
       (() => { const pl = planejamento(o); return h("td", {}, h("span", { class: "pill " + (pl.liberada ? "p-ok" : pl.completo ? "p-mob" : "p-warn"), text: pl.liberada ? "Autorizado ao campo" : pl.completo ? "Pronto p/ autorizar" : `Supervisor ${pl.ok}/${pl.total}` })); })(),
       (() => { const st = statusCampo(o); return h("td", {}, st.k === "bloq" ? h("span", { class: "meta", text: "—" }) : h("span", { class: "pill " + st.c, text: st.t })); })(),
+      (() => { const fs = faltas().filter(f => f.o.id === o.id), nov = fs.filter(f => f.sit === "novo").length, and = fs.filter(f => ["reposicao", "enviado"].includes(f.sit)).length;
+        const ls = (o.listas || []).filter(l => l.enviadaEm), conf = ls.some(l => l.conferidoEm);
+        const p = nov ? ["p-bad", nov + " faltando"] : and ? ["p-warn", and + " em reposição"] : !ls.length ? ["p-na", "sem lista"] : !conf ? ["p-mob", "no campo"] : ["p-ok", "completo"];
+        return h("td", {}, h("span", { class: "pill " + p[0], style: "cursor:pointer", onclick: e => { if (nov || and) { e.stopPropagation(); UI.aba = "materiais"; UI.mfiltro = nov ? "novo" : "todos"; render(); } }, text: p[1] })); })(),
       h("td", { class: "n" }, pct(r.pct), h("span", { class: "mini" }, h("i", { style: "width:" + pct(r.pct) }))),
       h("td", { class: "n", text: r.pendMob, style: r.pendMob ? "color:var(--bad);font-weight:700" : "" }),
       h("td", { class: "n", text: r.atras, style: r.atras ? "color:var(--warn);font-weight:700" : "" }),
@@ -183,9 +192,9 @@ function telaObras() {
   return h("div", { style: "display:flex;flex-direction:column;gap:10px" },
     h("div", { class: "bar" }, h("input", { class: "busca grow", id: "busca", type: "search", placeholder: "Buscar obra, cliente, cidade ou responsável", value: UI.busca, style: "max-width:420px",
         oninput: e => { UI.busca = e.target.value; const pos = e.target.selectionStart; render(); const b = $("#busca"); b.focus(); b.setSelectionRange(pos, pos); } }),
-      h("div", { class: "chips" }, [["ativas", "Ativas"], ["analisar", "Para analisar"], ["naolib", "Não liberadas"], ["lib", "Liberadas"], ["mob", "Mobilizadas"], ["atras", "Com atraso"], ["todas", "Todas"]].map(([k, t]) =>
+      h("div", { class: "chips" }, [["ativas", "Ativas"], ["mat", "Com material faltando " + new Set(abertas().map(f => f.o.id)).size], ["analisar", "Para analisar"], ["naolib", "Não liberadas"], ["lib", "Liberadas"], ["mob", "Mobilizadas"], ["atras", "Com atraso"], ["todas", "Todas"]].map(([k, t]) =>
         h("button", { class: "chip", "aria-pressed": String(UI.filtro === k), onclick: () => { UI.filtro = k; render(); } }, t)))),
-    lista.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["ID", "Obra", "Técnico (campo)", "Mobilização", "Faltam", "Supervisor", "Checklist do campo", "Conferido", "Pend. mobil.", "Atrasados", "Liberação"].map((t, i) => h("th", { class: (i >= 3 && i <= 4) || (i >= 7 && i <= 9) ? "n" : "", text: t })))),
+    lista.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["ID", "Obra", "Técnico (campo)", "Mobilização", "Faltam", "Supervisor", "Checklist do campo", "Material", "Conferido", "Pend. mobil.", "Atrasados", "Liberação"].map((t, i) => h("th", { class: (i >= 3 && i <= 4) || (i >= 8 && i <= 10) ? "n" : "", text: t })))),
       h("tbody", {}, linhas))) : h("p", { class: "vazio", text: "Nenhuma obra neste filtro." })); }
 
 function telaObra(o) {
@@ -1066,3 +1075,185 @@ function renderDepois() { clearTimeout(timerRender); timerRender = setTimeout(re
 /* ---------- início (no fim do arquivo: todas as funções e constantes já existem) ---------- */
 render();
 if (CENTRAL.url && SENHA && NOME) carregarCentral();
+
+/* =====================================================================
+   MATERIAL FALTANDO: destaque no painel, aba Materiais e PDF para compras
+   ===================================================================== */
+const SIT = { novo: ["Novo", "p-bad"], reposicao: ["Reposição pedida", "p-warn"], enviado: ["Enviado à obra", "p-mob"], recebido: ["Recebido ✓", "p-ok"], aceito: ["Aceito sem reposição", "p-na"] };
+const numQ = q => { const x = parseFloat(String(q == null ? "" : q).replace(",", ".")); return isNaN(x) ? 0 : x; };
+const fmtN = x => String(+(+x).toFixed(2)).replace(".", ",");
+const somaDiasSup = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const nomeListaSup = l => { const t = String(l.titulo || l.arquivo || "Lista").replace(/^LISTA\s+(DE\s+)?(MATERIAL|MATERIAIS)?\s*[-–]?\s*/i, "").replace(/^LISTA\s+/i, "").trim().toLowerCase(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : "Lista"; };
+// todos os itens de material que faltam, das listas que o técnico já enviou ao menos uma vez
+function faltas() {
+  const out = [];
+  for (const o of obras()) { if (encerrada(o)) continue;
+    for (const l of (o.listas || [])) { if (!l.conferidoEm) continue; const conf = l.conferencia || {}, an = l.analise || {};
+      for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir") continue;
+        const c = conf[i.n] || {}, d = an[i.n] || {};
+        if (c.s === "ok") { if (d.d && d.d !== "aceito") out.push({ o, l, i, c, d, sit: "recebido", falta: 0 }); continue; }
+        const rec = c.s === "parcial" ? numQ(c.rec) : 0;
+        out.push({ o, l, i, c, d, sit: d.d === "reposicao" ? "reposicao" : d.d === "enviado" ? "enviado" : d.d === "aceito" ? "aceito" : "novo", falta: Math.max(0, numQ(i.qtd) - rec) }); } } }
+  return out; }
+const chaveF = f => f.l.uid + "|" + f.i.n;
+const abertas = () => faltas().filter(f => ["novo", "reposicao", "enviado"].includes(f.sit));
+const descSit = f => f.sit === "reposicao" ? "Reposição pedida" + (f.d.prev ? " · até " + fmt(f.d.prev) : "") + (f.d.sr ? " · " + f.d.sr : "")
+  : f.sit === "enviado" ? "Enviado à obra" + (f.d.envio ? " · " + fmt(f.d.envio) : "") : SIT[f.sit][0];
+const motivoF = f => f.c.s === "zero" ? "não veio" : f.c.s === "parcial" ? `parcial (chegaram ${fmtN(numQ(f.c.rec))} de ${f.i.qtd})` : f.sit === "recebido" ? "chegou" : "sem conferir";
+
+// 1) faixa vermelha no topo quando chega material faltando sem decisão
+function faixaFaltas() {
+  const novos = faltas().filter(f => f.sit === "novo"); if (!novos.length) return null;
+  const porObra = {}; novos.forEach(f => { const k = f.o.id; (porObra[k] = porObra[k] || { o: f.o, n: 0, ult: null }).n++; const e = (f.l.envios || []).slice(-1)[0]; if (e && (!porObra[k].ult || e.em > porObra[k].ult.em)) porObra[k].ult = e; });
+  const g = Object.values(porObra).sort((a, b) => String((b.ult || {}).em || "").localeCompare(String((a.ult || {}).em || "")));
+  const p = g[0], e = p.ult || {};
+  return h("div", { class: "faixa-falta" }, h("span", { style: "font-size:22px", text: "📦" }),
+    h("div", { class: "grow", style: "display:flex;flex-direction:column;gap:2px" },
+      h("b", { text: `Material faltando · obra ${p.o.id} ${p.o.nome || ""}` + (g.length > 1 ? ` e mais ${g.length - 1} obra(s)` : "") }),
+      h("span", { text: (e.por ? `${e.por} enviou ${dataHora(e.em)} · ` : "") + `${p.n} item(ns) sem decisão` + (e.obs ? ` · “${e.obs}”` : "") })),
+    h("button", { onclick: () => { UI.obra = null; UI.form = null; UI.aba = "materiais"; UI.mfiltro = "novo"; render(); scrollTo(0, 0); } }, "Resolver agora")); }
+
+// 2) aba Materiais
+function telaMateriais() {
+  const todas = faltas(); UI.mfiltro = UI.mfiltro || "novo"; UI.msel = UI.msel || new Set();
+  const grupos = { novo: ["novo"], reposicao: ["reposicao"], enviado: ["enviado"], resolvidos: ["recebido", "aceito"], todos: Object.keys(SIT) };
+  const cont = k => todas.filter(f => grupos[k].includes(f.sit)).length;
+  const lista = todas.filter(f => grupos[UI.mfiltro].includes(f.sit));
+  for (const k of [...UI.msel]) if (!lista.some(f => chaveF(f) === k)) UI.msel.delete(k);
+  const sel = lista.filter(f => UI.msel.has(chaveF(f)));
+  const filtros = h("div", { class: "chips" }, [["novo", "A resolver"], ["reposicao", "Reposição pedida"], ["enviado", "Enviado à obra"], ["resolvidos", "Resolvidos"], ["todos", "Todos"]].map(([k, t]) =>
+    h("button", { class: "chip", "aria-pressed": String(UI.mfiltro === k), onclick: () => { UI.mfiltro = k; UI.msel.clear(); render(); } }, t + " " + cont(k))));
+  const prazoIn = h("input", { type: "date", value: UI.mprazo || somaDiasSup(7), style: "padding:5px 8px;border-radius:8px;border:none;color:#14232F;background:#fff", onchange: e => { UI.mprazo = e.target.value; } });
+  const acao = async (decisao, extra) => { if (!sel.length) return; toast("Salvando…");
+    try { await api({ acao: "supDecidirMateriais", itens: sel.map(f => ({ uid: f.l.uid, n: f.i.n })), decisao, ...(extra || {}) }); UI.msel.clear(); toast("Feito: " + sel.length + " item(ns)"); await carregarCentral(); } catch (e) { toast(e.message); } };
+  const barra = h("div", { class: "barra-sel" + (sel.length ? "" : " vazia") },
+    h("b", { text: sel.length ? `${sel.length} item(ns) marcado(s)` : "Marque os itens para resolver de uma vez" }), h("span", { class: "grow" }),
+    sel.length ? h("span", { class: "row", style: "gap:6px" }, h("span", { style: "font-size:12px", text: "Prazo" }), prazoIn,
+      h("button", { class: "bs-1", onclick: () => acao("reposicao", { prev: prazoIn.value }) }, "Pedir reposição"),
+      h("button", { onclick: () => acao("enviado", { envio: hoje() }) }, "Marcar como enviado"),
+      h("button", { onclick: () => acao("aceito") }, "Aceitar sem reposição"),
+      h("button", { onclick: () => acao("") }, "Voltar para novo")) : null);
+  const porObra = {}; lista.forEach(f => { (porObra[f.o.id] = porObra[f.o.id] || { o: f.o, itens: [] }).itens.push(f); });
+  const cards = Object.values(porObra).map(g => {
+    const novos = g.itens.filter(f => f.sit === "novo").length, todosSel = g.itens.every(f => UI.msel.has(chaveF(f)));
+    const ult = g.itens.map(f => (f.l.envios || []).slice(-1)[0]).filter(Boolean).sort((a, b) => String(b.em).localeCompare(String(a.em)))[0];
+    return h("div", { class: "card", style: "padding:0;overflow:hidden;" + (novos ? "border:2px solid var(--bad)" : "") },
+      h("div", { class: "row", style: "padding:10px 12px;gap:8px;" + (novos ? "background:#FFF5F5" : "") },
+        h("input", { type: "checkbox", checked: todosSel || null, title: "Marcar todos desta obra", onchange: e => { g.itens.forEach(f => e.target.checked ? UI.msel.add(chaveF(f)) : UI.msel.delete(chaveF(f))); render(); } }),
+        h("b", { style: "font-size:14px;cursor:pointer", onclick: () => { UI.obra = g.o.id; render(); scrollTo(0, 0); }, text: `${g.o.id} · ${g.o.nome || ""}` }),
+        h("span", { class: "meta", text: [g.o.tecnico, ult ? "enviado " + dataHora(ult.em) : "", ult && ult.obs ? `“${ult.obs}”` : ""].filter(Boolean).join(" · ") }), h("span", { class: "grow" }),
+        novos ? h("span", { class: "pill p-bad", text: novos + " a resolver" }) : null),
+      h("table", { class: "tab-falta" }, h("tbody", {}, g.itens.map(f => { const k = chaveF(f);
+        return h("tr", { style: UI.msel.has(k) ? "background:#F2F8FC" : "" },
+          h("td", { style: "width:28px" }, h("input", { type: "checkbox", checked: UI.msel.has(k) || null, onchange: e => { e.target.checked ? UI.msel.add(k) : UI.msel.delete(k); render(); } })),
+          h("td", {}, h("b", { text: f.i.desc }), h("div", { class: "meta", text: `${nomeListaSup(f.l)} · item ${f.i.n} · cód. ${f.i.cod || "—"}` + (f.i.fab ? " · " + f.i.fab : "") })),
+          h("td", { style: "white-space:nowrap" }, h("b", { style: "color:var(--bad)", text: f.sit === "recebido" ? "—" : `${fmtN(f.falta)} ${f.i.un || ""}` }), h("div", { class: "meta", text: motivoF(f) })),
+          h("td", {}, h("span", { class: "pill " + SIT[f.sit][1], text: descSit(f) }))); }))));
+  });
+  return h("div", { style: "display:flex;flex-direction:column;gap:12px" },
+    h("div", { class: "row", style: "flex-wrap:wrap;gap:8px" }, filtros, h("span", { class: "grow" }),
+      h("button", { class: "btn sec", style: "padding:8px 12px;font-size:13px", onclick: () => exportarFaltas(lista) }, "Exportar Excel"),
+      h("button", { class: "btn", style: "padding:8px 12px;font-size:13px", onclick: () => dialogoCompras(sel, lista) }, "PDF para compras")),
+    barra,
+    cards.length ? h("div", { class: "grid-falta" }, cards) : h("p", { class: "vazio", text: UI.mfiltro === "novo" ? "Nenhum material faltando sem decisão. 👍" : "Nenhum item nesta situação." })); }
+
+function exportarFaltas(lista) {
+  if (!window.XLSX) { toast("Aguarde o painel terminar de carregar."); return; }
+  const linhas = lista.map(f => ({ "Obra": f.o.id, "Nome da obra": f.o.nome || "", "Lista": nomeListaSup(f.l), "Revisão": f.l.revisao || "", "Item": f.i.n, "Código": f.i.cod || "", "Descrição": f.i.desc,
+    "Fabricante": f.i.fab || "", "Qtde prevista": f.i.qtd, "Un.": f.i.un || "", "Falta": f.sit === "recebido" ? 0 : +f.falta.toFixed(2), "Motivo": motivoF(f), "Situação": descSit(f), "Técnico": f.o.tecnico || "" }));
+  const ws = XLSX.utils.json_to_sheet(linhas), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Material faltando");
+  XLSX.writeFile(wb, "material-faltando-" + hoje() + ".xlsx"); }
+
+// 3) PDF para compras
+function dialogoCompras(sel, lista) {
+  const abertasL = abertas(), obrasSel = [...new Set(sel.map(f => f.o.id))];
+  const umaObra = obrasSel.length === 1 ? obrasSel[0] : (new Set(lista.map(f => f.o.id)).size === 1 ? lista[0].o.id : "");
+  const ops = [];
+  if (sel.length) ops.push(["sel", `Os ${sel.length} itens marcados`]);
+  if (umaObra) ops.push(["obra", `Todos os que faltam da obra ${umaObra} (${abertasL.filter(f => f.o.id === umaObra).length})`]);
+  ops.push(["todas", `Todos os que faltam de todas as obras (${abertasL.length})`]);
+  let esc = ops[0][0];
+  const radios = h("div", { style: "display:flex;flex-direction:column;gap:6px" }, ops.map(([k, t], i) => h("label", { class: "row", style: "gap:8px;font-size:13.5px" },
+    h("input", { type: "radio", name: "esc", checked: i === 0 || null, onchange: () => { esc = k; } }), t)));
+  const semConf = h("input", { type: "checkbox", checked: true }), marcar = h("input", { type: "checkbox", checked: true });
+  const prazo = h("input", { type: "date", value: somaDiasSup(7) }), para = h("input", { type: "email", placeholder: "compras@…", value: ler("supt-compras", "") });
+  const msg = h("span", { class: "meta" });
+  const fundo = h("div", { class: "modal-fundo", onclick: e => { if (e.target === fundo) fundo.remove(); } });
+  const executar = async enviar => {
+    let itens = esc === "sel" ? sel : esc === "obra" ? abertasL.filter(f => f.o.id === umaObra) : abertasL;
+    if (semConf.checked) itens = itens.filter(f => f.c.s === "zero" || f.c.s === "parcial");
+    itens = itens.filter(f => f.sit !== "recebido" && f.sit !== "aceito");
+    if (!itens.length) { msg.textContent = "Nenhum item para o PDF com estas opções."; return; }
+    if (enviar && !/@/.test(para.value)) { msg.textContent = "Informe o e-mail de compras."; return; }
+    msg.textContent = "Gerando o PDF…";
+    try {
+      const obrasDoc = [...new Set(itens.map(f => f.o.id))];
+      let sr = ""; try { sr = (await api({ acao: "supNovoSR", obra: obrasDoc.length === 1 ? obrasDoc[0] : "GERAL" })).sr; } catch (e) { sr = "SR-" + hoje().replace(/-/g, ""); }
+      const { doc, nome } = await pdfCompras(itens, { sr, prazo: prazo.value });
+      doc.save(nome);
+      if (enviar) { gravar("supt-compras", para.value); msg.textContent = "Enviando o e-mail…";
+        const b64 = doc.output("datauristring").split(",")[1];
+        await api({ acao: "supEmailCompras", para: para.value, nome, b64, assunto: `${sr} · Reposição de materiais · obra ${obrasDoc.join(", ")}`,
+          texto: `Olá,\nSegue a solicitação ${sr} com ${itens.length} item(ns) de material para entregar até ${fmt(prazo.value)}.\nObra(s): ${obrasDoc.join(", ")}.` }); }
+      if (marcar.checked) await api({ acao: "supDecidirMateriais", itens: itens.map(f => ({ uid: f.l.uid, n: f.i.n })), decisao: "reposicao", prev: prazo.value, sr });
+      fundo.remove(); UI.msel && UI.msel.clear(); toast(enviar ? `${sr} baixado e enviado para compras` : `${sr} baixado`); await carregarCentral();
+    } catch (e) { msg.textContent = e.message || "Não consegui gerar o PDF."; } };
+  fundo.append(h("div", { class: "modal" },
+    h("b", { style: "font-size:17px", text: "Gerar PDF para compras" }),
+    h("span", { class: "f-lbl", text: "Itens" }), radios,
+    h("label", { class: "row", style: "gap:8px;font-size:13.5px" }, semConf, "Deixar de fora os itens “sem conferir” (só os que não vieram e os parciais)"),
+    h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px" }, h("label", { class: "f" }, "Entregar até", prazo), h("label", { class: "f" }, "E-mail de compras (para enviar)", para)),
+    h("label", { class: "row", style: "gap:8px;font-size:13.5px" }, marcar, "Marcar estes itens como “Reposição pedida” com este prazo"),
+    h("div", { class: "row", style: "justify-content:flex-end;gap:8px" }, msg, h("span", { class: "grow" }),
+      h("button", { class: "btn sec", onclick: () => fundo.remove() }, "Cancelar"),
+      h("button", { class: "btn sec", onclick: () => executar(false) }, "Baixar PDF"),
+      h("button", { class: "btn wa", onclick: () => executar(true) }, "Baixar e enviar por e-mail"))));
+  document.body.append(fundo); }
+
+async function pdfCompras(itens, op) {
+  if (!window.jspdf) throw new Error("Aguarde o painel terminar de carregar.");
+  if (!logoSup) { const b = await (await fetch("../logo.png")).blob(); logoSup = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); }); }
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
+  const W = 210, M = 12, NAVY = [0, 43, 73], AZUL = [0, 115, 168], CINZA = [96, 96, 96], TXT = [29, 29, 27];
+  const obrasDoc = [...new Set(itens.map(f => f.o.id))], o1 = itens[0].o;
+  let y = 0;
+  const cab = () => { doc.addImage(logoSup, "PNG", M, 8, 34, 9); doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...NAVY);
+    doc.text("SOLICITAÇÃO DE REPOSIÇÃO DE MATERIAIS", W - M, 12, { align: "right" });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...CINZA); doc.text(`${op.sr} · gerado em ${new Date().toLocaleString("pt-BR")} por ${NOME || "supervisor"}`, W - M, 16.5, { align: "right" });
+    doc.setDrawColor(102, 211, 205); doc.setLineWidth(0.8); doc.line(M, 20, W - M, 20); y = 27; doc.setTextColor(...TXT); };
+  const quebra = alt => { if (y + alt > 280) { doc.addPage(); cab(); return true; } return false; };
+  cab();
+  // dados
+  const env = itens.map(f => (f.l.envios || []).slice(-1)[0]).filter(Boolean).sort((a, b) => String(b.em).localeCompare(String(a.em)))[0];
+  const info = obrasDoc.length === 1
+    ? [["Obra", `${o1.id} · ${o1.nome || ""}`], ["Cliente", o1.cliente || ""], ["Cidade/UF", o1.cidade || ""], ["Técnico em campo", o1.tecnico || ""], ["Conferência", env ? dataHora(env.em) : ""], ["Entregar até", fmt(op.prazo)], ["Total", itens.length + " item(ns)"], ["Solicitação", op.sr]]
+    : [["Obras", obrasDoc.join(", ")], ["Entregar até", fmt(op.prazo)], ["Total", itens.length + " item(ns)"], ["Solicitação", op.sr]];
+  doc.setFillColor(243, 246, 248); const altInfo = Math.ceil(info.length / 4) * 14 + 2; doc.roundedRect(M, y - 4, W - 2 * M, altInfo, 2, 2, "F");
+  info.forEach(([k, v], i) => { const cx = M + 3 + (i % 4) * ((W - 2 * M) / 4), cy = y + Math.floor(i / 4) * 14;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(6.5); doc.setTextColor(...CINZA); doc.text(k.toUpperCase(), cx, cy);
+    doc.setFontSize(8.5); doc.setTextColor(...TXT); doc.text(doc.splitTextToSize(String(v), (W - 2 * M) / 4 - 5).slice(0, 2), cx, cy + 4.2); });
+  y += altInfo + 3; doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...CINZA);
+  doc.text("Itens conferidos pelo técnico na chegada do material, comparados às listas da engenharia. Quantidade = o que falta entregar.", M, y); y += 7;
+  const cols = [["#", 7], ["Item", 10], ["Código", 15], ["Descrição", 80], ["Fabricante", 22], ["Qtde", 12], ["Un.", 9], ["Situação", W - 2 * M - 155]];
+  const cabT = () => { doc.setFillColor(...NAVY); doc.rect(M, y - 4, W - 2 * M, 6, "F"); doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(7.5);
+    let x = M; cols.forEach(c => { doc.text(c[0], x + 1, y); x += c[1]; }); y += 4; doc.setTextColor(...TXT); doc.setFont("helvetica", "normal"); };
+  let k = 0;
+  const grupos = {}; itens.forEach(f => { const g = (obrasDoc.length > 1 ? f.o.id + " · " : "") + nomeListaSup(f.l) + (f.l.tipo ? " · " + f.l.tipo : "") + (f.l.revisao ? " rev. " + f.l.revisao : ""); (grupos[g] = grupos[g] || []).push(f); });
+  for (const [g, fs] of Object.entries(grupos)) {
+    quebra(16); doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(...AZUL); doc.text(g.toUpperCase(), M, y); y += 5; doc.setTextColor(...TXT); cabT();
+    for (const f of fs) { k++; const lin = [k, f.i.n, f.i.cod || "", f.i.desc, f.i.fab || "", fmtN(f.falta), f.i.un || "", f.c.s === "parcial" ? `parcial: ${fmtN(numQ(f.c.rec))} de ${f.i.qtd}` : motivoF(f)];
+      doc.setFontSize(8); const q2 = lin.map((t, i) => doc.splitTextToSize(String(t), cols[i][1] - 2)); const alt = Math.max(...q2.map(z => z.length)) * 3.3 + 2;
+      if (quebra(alt + 6)) cabT();
+      let x = M; q2.forEach((z, i) => { if (i === 5) doc.setFont("helvetica", "bold"); doc.text(z, x + 1, y + 2.4); doc.setFont("helvetica", "normal"); x += cols[i][1]; });
+      y += alt; doc.setDrawColor(213, 222, 229); doc.setLineWidth(0.2); doc.line(M, y - 1, W - M, y - 1); }
+    y += 4; }
+  // observações e assinaturas
+  const obs = [...new Set(itens.map(f => ((f.l.envios || []).slice(-1)[0] || {}).obs).filter(Boolean))].join(" · ");
+  quebra(40); doc.setDrawColor(201, 211, 219); doc.roundedRect(M, y, (W - 2 * M) / 2 - 3, 18, 2, 2); doc.roundedRect(M + (W - 2 * M) / 2 + 3, y, (W - 2 * M) / 2 - 3, 18, 2, 2);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.text("Observação do técnico", M + 3, y + 5); doc.text("Entrega", M + (W - 2 * M) / 2 + 6, y + 5);
+  doc.setFont("helvetica", "normal"); doc.text(doc.splitTextToSize(obs || "—", (W - 2 * M) / 2 - 9).slice(0, 3), M + 3, y + 9.5);
+  doc.text(doc.splitTextToSize(obrasDoc.length === 1 ? `Obra ${o1.id} · ${o1.cidade || ""}\nContato em campo: ${o1.tecnico || ""}` : "Conforme a obra de cada item", (W - 2 * M) / 2 - 9).slice(0, 3), M + (W - 2 * M) / 2 + 6, y + 9.5);
+  y += 34; doc.setDrawColor(...TXT); doc.line(M, y, M + 80, y); doc.line(W - M - 80, y, W - M, y); doc.setFontSize(8); doc.setTextColor(...CINZA);
+  doc.text("Supervisor: " + (NOME || ""), M, y + 4); doc.text("Compras: recebido em ____/____/______", W - M - 80, y + 4);
+  const n = doc.getNumberOfPages(); for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(7); doc.setTextColor(...CINZA); doc.text(`${op.sr} · página ${p} de ${n}`, W - M, 292, { align: "right" }); }
+  return { doc, nome: `${op.sr}-reposicao-materiais.pdf` }; }

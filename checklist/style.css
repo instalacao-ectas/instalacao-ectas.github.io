@@ -229,3 +229,19 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .mat-zero.on{background:var(--bad);border-color:var(--bad);color:#fff}
 .mat-box.mat-zero{width:36px;height:36px;border-radius:9px;padding:0;background:var(--bad);border:2px solid var(--bad);color:#fff;font-size:18px}
 .mat-l-zero .it-txt>span:first-child{color:var(--bad)}
+/* material faltando (painel) */
+.faixa-falta{background:#B42318;color:#fff;border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.faixa-falta span{color:#FFE1E1;font-size:12.5px} .faixa-falta b{font-size:15px;color:#fff}
+.faixa-falta button{background:#fff;color:#B42318;border:none;border-radius:10px;padding:10px 16px;font:800 13.5px var(--font);cursor:pointer}
+.kpi-falta{outline:2px solid #B42318;background:#FFF5F5!important}
+.barra-sel{background:#002B49;color:#fff;border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+.barra-sel.vazia{background:var(--surface2,#E9EEF2);color:var(--muted)}
+.barra-sel button{background:rgba(255,255,255,.14);color:#fff;border:none;border-radius:9px;padding:7px 12px;font:700 12.5px var(--font);cursor:pointer}
+.barra-sel button.bs-1{background:#fff;color:#002B49}
+.grid-falta{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:14px;align-items:start}
+.tab-falta{width:100%;border-collapse:collapse;font-size:12.5px} .tab-falta td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
+.modal-fundo{position:fixed;inset:0;background:rgba(0,20,40,.45);display:grid;place-items:center;z-index:60;padding:16px}
+.modal{background:var(--surface,#fff);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;max-width:620px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+/* técnico: andamento da reposição */
+.mat-sit{display:inline-block;margin-top:3px;font-size:10.5px;font-weight:800;border-radius:999px;padding:2px 8px}
+.mat-sit.reposicao{background:#FFF0C7;color:#8A5A00} .mat-sit.enviado{background:#DCEAF5;color:#0073A8} .mat-sit.aceito{background:#EAF0F4;color:#5B6670}

@@ -335,6 +335,9 @@ function doPost(e) {
       if (b.acao === "supSalvarLista") return json_(salvarLista_(b.lista || {}, sup));
       if (b.acao === "supExcluirLista") return json_(excluirLista_(b.uid));
       if (b.acao === "supDecidirMaterial") return json_(decidirMaterial_(b, sup));
+      if (b.acao === "supDecidirMateriais") return json_(decidirMateriais_(b, sup));
+      if (b.acao === "supNovoSR") return json_(novoSR_(b.obra));
+      if (b.acao === "supEmailCompras") return json_(emailCompras_(b, sup));
       if (b.acao === "supReabrirConferencia") return json_(reabrirConferencia_(b.uid));
     } finally { lk.releaseLock(); }
     return json_({ ok: false, erro: "ação desconhecida" });
@@ -556,12 +559,45 @@ function reabrirConferencia_(uid) {
   const l = linhaLista_(String(uid || "")); if (!l) return { ok: false, erro: "Lista não encontrada." };
   l.conferidoEm = ""; l.em = new Date().toISOString(); gravarLista_(l, l._linha); return { ok: true };
 }
+// situação de cada item que falta: reposicao (pedida, com prazo), enviado (à obra, com data), aceito (sem reposição).
+// "Recebido" não é guardado aqui: é quando o técnico marca ✓ no celular.
+function decisao_(a, n, b, sup) {
+  if (!b.decisao) { delete a[n]; return; }
+  const d = ["reposicao", "enviado", "aceito"].indexOf(b.decisao) >= 0 ? b.decisao : "reposicao", velho = a[n] || {};
+  a[n] = { d: d, obs: limpa_(b.obs !== undefined ? b.obs : velho.obs, 300), prev: limpa_(b.prev !== undefined ? b.prev : velho.prev, 10),
+    envio: limpa_(b.envio !== undefined ? b.envio : (d === "enviado" ? Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd") : velho.envio), 10),
+    sr: limpa_(b.sr !== undefined ? b.sr : velho.sr, 30), por: sup.nome, em: new Date().toISOString() };
+}
 function decidirMaterial_(b, sup) {
   const l = linhaLista_(String(b.uid || "")); if (!l) return { ok: false, erro: "Lista não encontrada." };
   let a = {}; try { a = JSON.parse(l.analise || "{}"); } catch (e) { }
-  const n = limpa_(b.n, 10);
-  if (!b.decisao) delete a[n]; else a[n] = { d: b.decisao === "reposicao" ? "reposicao" : "aceito", obs: limpa_(b.obs, 300), prev: limpa_(b.prev, 10), por: sup.nome, em: new Date().toISOString() };
+  decisao_(a, limpa_(b.n, 10), b, sup);
   l.analise = JSON.stringify(a); l.em = new Date().toISOString(); gravarLista_(l, l._linha);
+  return { ok: true };
+}
+// vários itens de uma vez (de várias listas): itens = [{uid, n}]
+function decidirMateriais_(b, sup) {
+  const porLista = {}; (b.itens || []).slice(0, 600).forEach(x => { (porLista[x.uid] = porLista[x.uid] || []).push(limpa_(x.n, 10)); });
+  let n = 0;
+  Object.keys(porLista).forEach(uid => { const l = linhaLista_(String(uid)); if (!l) return;
+    let a = {}; try { a = JSON.parse(l.analise || "{}"); } catch (e) { }
+    porLista[uid].forEach(k => { decisao_(a, k, b, sup); n++; });
+    l.analise = JSON.stringify(a); l.em = new Date().toISOString(); gravarLista_(l, l._linha); });
+  return { ok: true, n: n };
+}
+// número da solicitação de compra por obra: SR-<obra>-01, 02…
+function novoSR_(obra) {
+  const k = "SR_" + idObra_(obra), pr = PropertiesService.getScriptProperties(), n = Number(pr.getProperty(k) || 0) + 1;
+  pr.setProperty(k, String(n)); return { ok: true, sr: "SR-" + idObra_(obra) + "-" + String(n).padStart(2, "0") };
+}
+function emailCompras_(b, sup) {
+  const para = String(b.para || "").split(/[,;\s]+/).filter(x => /@/.test(x)).slice(0, 10).join(",");
+  if (!para) return { ok: false, erro: "Informe o e-mail de compras." };
+  if (!b.b64) return { ok: false, erro: "PDF vazio." };
+  const blob = Utilities.newBlob(Utilities.base64Decode(b.b64), "application/pdf", limpa_(b.nome || "solicitacao.pdf", 120));
+  const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1D1D1B"><p>' + esc_(limpa_(b.texto || "Segue a solicitação de reposição de materiais.", 2000)).replace(/\n/g, "<br>") + '</p><p>' + esc_(sup.nome) + ' · Checklist ECTAS</p></div>';
+  try { MailApp.sendEmail({ to: para, subject: limpa_(b.assunto || "Solicitação de reposição de materiais", 200), htmlBody: html, name: "Checklist ECTAS", attachments: [blob] }); }
+  catch (e) { return { ok: false, erro: "Não consegui enviar o e-mail: " + e.message }; }
   return { ok: true };
 }
 // conferência item a item: "ok" = chegou completo, "parcial" = chegou parte (rec), vazio = não chegou.

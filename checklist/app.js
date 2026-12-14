@@ -474,6 +474,9 @@ function telaMateriais(o, listas) {
   if (l.pdf) out.push(h("div", { class: "mat-vista" }, [["lista", "☑ Conferir itens"], ["pdf", "📄 Ver PDF da lista"]].map(([k, t]) =>
     h("button", { "aria-pressed": String(UI.matVista === k), onclick: () => { UI.matVista = k; render(); scrollTo(0, 0); } }, t))));
   if (UI.matVista === "pdf") { out.push(visorPdf(l)); return out; }
+  const decs = vale.filter(i => confDe(l, i.n).s !== "ok").map(i => ((l.analise || {})[i.n] || {}).d).filter(Boolean);
+  const nRep = decs.filter(d => d === "reposicao").length, nEnv = decs.filter(d => d === "enviado").length;
+  if (nRep || nEnv) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: "O supervisor respondeu: " + [nRep ? `${nRep} item(ns) com reposição pedida` : "", nEnv ? `${nEnv} já enviado(s) à obra` : ""].filter(Boolean).join(" e ") + ". Quando chegar, marque ✓." }));
   if (env) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
   out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
   out.push(h("div", { class: "chips" }, [["todos", "Todos"], ["sem", "A conferir " + semN], ["falt", "Faltando " + falt], ["ok", "Chegaram " + ok]].map(([k, t]) =>
@@ -495,8 +498,11 @@ function linhaMat(l, i) {
   const parc = s === "zero" ? null : h("button", { class: "more", style: "padding:2px 0;color:" + (s === "parcial" ? "#8A5A00" : "var(--azul)") ,
     onclick: () => { if (s === "parcial") { aberto ? UI.abertos.delete(chave) : UI.abertos.add(chave); render(); } else { UI.abertos.add(chave); marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, Math.ceil(prev) - 1)) }); } } },
     s === "parcial" ? (aberto ? "fechar" : `${fmtQ(rec)}/${i.qtd}`) : s === "ok" ? "" : "parcial");
+  const dec = (l.analise || {})[i.n] || {};
+  const sitTxt = s === "ok" ? "" : dec.d === "reposicao" ? "Reposição pedida" + (dec.prev ? " · até " + fmt(dec.prev) : "") : dec.d === "enviado" ? "Enviado à obra" + (dec.envio ? " · " + fmt(dec.envio) : "") : dec.d === "aceito" ? "Supervisor: não precisa repor" : "";
   const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
-    h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : "")].filter(Boolean).join(" · ") }));
+    h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : "")].filter(Boolean).join(" · ") }),
+    sitTxt ? h("span", {}, h("span", { class: "mat-sit " + dec.d, text: sitTxt })) : null);
   if (aberto) txt.append(h("div", { class: "mat-parc" }, h("span", { class: "grow", text: "Chegaram" }),
     h("button", { class: "it-b", onclick: () => marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, rec - 1)) }) }, "−"),
     h("input", { type: "number", inputmode: "decimal", value: fmtQ(rec).replace(",", "."), style: "width:70px;text-align:center", onchange: e => { const r = numQtd(e.target.value); if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }),
