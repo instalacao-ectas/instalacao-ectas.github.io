@@ -46,6 +46,11 @@ const T = {
       "qtd", "descricao", "tecnico", "login", "foto", "status", "comentario", "atualizado_em"],
     tit: ["Código interno", "Recebida em", "Feita em", "ID kit", "Kit", "Tipo", "ID ferramenta", "Ferramenta", "Código da peça",
       "Quantidade", "Descrição", "Técnico", "Usuário", "Foto (arquivo)", "Situação", "Providência do supervisor", "Atualizada em"] },
+  ent: { aba: "Entregas", cols: ["uid", "kit", "kit_nome", "login", "tecnico", "local", "prazo", "obs", "pendencias", "status", "entregue_em", "entregue_por",
+      "recebido_em", "conf_receb", "devolvido_em", "conf_dev", "fechado_em", "fechamento"],
+    tit: ["Código interno", "ID kit", "Kit", "Usuário do técnico", "Técnico", "Obra / local", "Devolver até", "Observação", "Pendências conhecidas na entrega (dados)",
+      "Situação (aguardando, com_tecnico, devolucao, fechada, cancelada)", "Entregue em", "Entregue por", "Recebido pelo técnico em", "Conferência de recebimento",
+      "Devolvido em", "Conferência de devolução", "Recebido de volta em", "Recebimento da devolução (dados)"] },
   sit: { aba: "Situação das peças", cols: ["uid", "em", "codigo", "ferramenta", "situacao_antes", "situacao", "obs", "foto"],
     tit: ["Código interno", "Registrada em", "Código da peça", "ID ferramenta", "Situação anterior", "Nova situação", "Observação", "Foto do estado (arquivo)"] }
 };
@@ -208,7 +213,9 @@ function dadosCampo_(u) {
   return { ok: true, usuario: { login: u.login, nome: u.nome }, prazo: PRAZO_CONFERENCIA, liberado: kits.some(k => kitPermitido_(k, u)),
     ferramentas: ferramentas_().filter(f => f.ativa),
     kits: kits.filter(k => k.ativo).map(k => ({ id: k.id, nome: k.nome, responsavel: k.responsavel, local: k.local, permitido: kitPermitido_(k, u) })),
-    pecas: pecas_() };
+    pecas: pecas_(), ultConf: ultimasConf_(),
+    entregas: ler_("ent").map(ent_).filter(e => ENT_ABERTAS.indexOf(e.status) >= 0).map(e => ({ uid: e.uid, kit: e.kit, login: e.login, tecnico: e.tecnico,
+      status: e.status, local: e.local, prazo: e.prazo, obs: e.obs, pendencias: e.pendencias, entregue_em: e.entregue_em, recebido_em: e.recebido_em, entregue_por: e.entregue_por })) };
 }
 
 // o técnico só pode baixar fotos de cadastro (de ferramenta ou de peça), nunca outros arquivos
@@ -237,6 +244,8 @@ function salvarConf_(c, u) {
   const kit = kits_().find(k => k.id === String(c.kit));
   if (!kit) return { ok: false, codigo: "kit", erro: "Kit não encontrado. Atualize o app." };
   if (!kitPermitido_(kit, u)) return { ok: false, codigo: "kit", erro: "Você não está liberado para conferir o " + kit.nome + "." };
+  const regra = regraEntrega_(kit, limpa_(c.tipo, 60), u);
+  if (regra.erro) return { ok: false, codigo: "entrega", erro: regra.erro };
   const criado = limpa_(c.criado_em, 40) || agora_();
   const ass = c.assinatura ? salvarArquivo_(c.assinatura, "image/jpeg",
     "Assinatura " + kit.nome + " " + criado.slice(0, 10) + " " + u.nome + ".jpg") : "";
@@ -255,6 +264,7 @@ function salvarConf_(c, u) {
     pecas: JSON.stringify(c.pecas || {}).slice(0, 45000), alheias: JSON.stringify(c.alheias || []).slice(0, 5000),
     assinatura: ass, status: "pendente", comentario: "", revisado_em: "", fotos: JSON.stringify(fotos).slice(0, 45000)
   });
+  regra.depois(uid, criado);
   return { ok: true, uid: uid };
 }
 
@@ -478,6 +488,10 @@ function acaoSupervisor_(b) {
       case "ferramentaExcluir": return ferramentaExcluir_(String(b.id || ""));
       case "pecasCriar": return pecasCriar_(b);
       case "kitFerramentaAdicionar": return kitFerramentaAdicionar_(b);
+      case "entregaCriar": return entregaCriar_(b);
+      case "entregaCancelar": return entregaCancelar_(b);
+      case "entregaFechar": return entregaFechar_(b);
+      case "inventarioSalvar": return inventarioSalvar_(b);
       case "kitFerramentaRemover": return kitFerramentaRemover_(b);
       case "kitFerramentaQtd": return kitFerramentaQtd_(b);
       case "pecaSalvar": return pecaSalvar_(b.peca || {});
@@ -504,7 +518,7 @@ function listar_(est, usuariosDiario) {
     conferencias: ler_("conf").map(conf_), ocorrencias: ler_("oc").map(oc_), config: config_(),
     situacoes: ler_("sit").map(x => ({ uid: String(x.uid), em: String(x.em), codigo: String(x.codigo), ferramenta: String(x.ferramenta),
       antes: String(x.situacao_antes || ""), situacao: String(x.situacao || ""), obs: String(x.obs || ""), foto: String(x.foto || "") })),
-    rascunho: jsonLer_(prop_("RASCUNHO_RESUMO"), null), listaPublicada: prop_("LISTA_PUBLICADA_EM") };
+    rascunho: jsonLer_(prop_("RASCUNHO_RESUMO"), null), listaPublicada: prop_("LISTA_PUBLICADA_EM"), entregas: ler_("ent").map(ent_) };
 }
 
 function revisarConf_(b) {
@@ -653,6 +667,122 @@ function fotoCadastro_(b) {
   if (antiga) { try { DriveApp.getFileById(antiga).setTrashed(true); } catch (e) { } }
   return { ok: true, foto: nova };
 }
+
+/* ---------- entrega do kit ao técnico: entregar, receber, devolver e receber de volta ---------- */
+// situações: aguardando (entregue, técnico ainda não conferiu) · com_tecnico · devolucao (técnico devolveu) · fechada · cancelada
+const ENT_ABERTAS = ["aguardando", "com_tecnico", "devolucao"];
+function ent_(x) {
+  return { uid: String(x.uid), kit: String(x.kit), kit_nome: String(x.kit_nome || ""), login: String(x.login || ""), tecnico: String(x.tecnico || ""),
+    local: String(x.local || ""), prazo: String(x.prazo || ""), obs: String(x.obs || ""), pendencias: jsonLer_(x.pendencias, []),
+    status: String(x.status || ""), entregue_em: String(x.entregue_em || ""), entregue_por: String(x.entregue_por || ""),
+    recebido_em: String(x.recebido_em || ""), conf_receb: String(x.conf_receb || ""), devolvido_em: String(x.devolvido_em || ""),
+    conf_dev: String(x.conf_dev || ""), fechado_em: String(x.fechado_em || ""), fechamento: jsonLer_(x.fechamento, null) };
+}
+// entrega em andamento do kit (a mais recente), ou null
+function entAberta_(kitId, linhas) {
+  const ls = (linhas || ler_("ent")).filter(x => String(x.kit) === String(kitId) && ENT_ABERTAS.indexOf(String(x.status)) >= 0);
+  return ls.length ? ls.sort((a, b) => String(b.entregue_em).localeCompare(String(a.entregue_em)))[0] : null;
+}
+// pendências já conhecidas do kit (ocorrências abertas e peças em manutenção): vão junto na entrega, para não cobrar do técnico
+function pendenciasKit_(kitId) {
+  const out = [];
+  ler_("oc").forEach(o => { if (String(o.kit) === String(kitId) && String(o.status || "aberta") !== "resolvida")
+    out.push((o.ferramenta_desc ? String(o.ferramenta_desc) : "Item") + (o.codigo ? " (" + o.codigo + ")" : "") + ": " + String(o.tipo || "ocorrência") + (Number(o.qtd) > 1 ? " · " + o.qtd : "")); });
+  const fs = ferramentas_();
+  pecas_().forEach(p => { if (p.kit === String(kitId) && p.situacao === "manutencao")
+    out.push(((fs.find(f => f.id === p.ferramenta) || {}).desc || "Peça") + " (" + p.codigo + "): em manutenção"); });
+  return out.slice(0, 60);
+}
+function entregaCriar_(b) {
+  const kit = kits_().find(k => k.id === String(b.kit) && k.ativo);
+  if (!kit) return { ok: false, erro: "Kit não encontrado ou inativo." };
+  const login = limpa_(b.login, 60).trim();
+  if (!login) return { ok: false, erro: "Escolha o técnico." };
+  if (kit.tecnicos.indexOf(login) < 0) return { ok: false, erro: "Este técnico não está autorizado no " + kit.nome + ". Autorize em Cadastro > Kits > Editar." };
+  const ab = entAberta_(kit.id);
+  if (ab && String(ab.status) === "devolucao") return { ok: false, erro: "O " + kit.nome + " tem uma devolução de " + ab.tecnico + " esperando você receber. Receba a devolução antes." };
+  if (ab) return { ok: false, erro: "O " + kit.nome + " já está com " + ab.tecnico + "." };
+  const e = { uid: Utilities.getUuid(), kit: kit.id, kit_nome: kit.nome, login: login, tecnico: limpa_(b.tecnico, 80) || login,
+    local: limpa_(b.local, 120), prazo: limpa_(b.prazo, 10), obs: limpa_(b.obs, 500), pendencias: JSON.stringify(pendenciasKit_(kit.id)),
+    status: "aguardando", entregue_em: agora_(), entregue_por: "Supervisor", recebido_em: "", conf_receb: "", devolvido_em: "", conf_dev: "", fechado_em: "", fechamento: "" };
+  gravar_("ent", e, 0);
+  return { ok: true, uid: e.uid };
+}
+function entregaCancelar_(b) {
+  const e = ler_("ent").find(x => String(x.uid) === String(b.uid));
+  if (!e || String(e.status) !== "aguardando") return { ok: false, erro: "Só dá para cancelar uma entrega que o técnico ainda não recebeu." };
+  e.status = "cancelada"; e.fechado_em = agora_(); gravar_("ent", e, e._linha);
+  return { ok: true };
+}
+// o supervisor recebe o kit de volta: o que não voltou vira ocorrência em nome do técnico; danificada pode ir para manutenção
+function entregaFechar_(b) {
+  const e = ler_("ent").find(x => String(x.uid) === String(b.uid));
+  if (!e || ["com_tecnico", "devolucao"].indexOf(String(e.status)) < 0) return { ok: false, erro: "Esta entrega não está com o técnico nem em devolução." };
+  const quando = agora_(), dia = Utilities.formatDate(new Date(), TZ, "dd/MM/yyyy"), fs = ferramentas_();
+  const itens = (Array.isArray(b.itens) ? b.itens : []).slice(0, 300);
+  let faltas = 0, manut = 0;
+  const pecasL = ler_("pecas");
+  itens.forEach(i => {
+    const f = fs.find(x => x.id === String(i.ferramenta)); if (!f) return;
+    const codigo = limpa_(i.codigo, 20);
+    if (i.acao === "faltou") {
+      gravar_("oc", { uid: Utilities.getUuid(), recebido_em: quando, criado_em: quando, kit: String(e.kit), kit_nome: String(e.kit_nome), tipo: "Falta na devolução",
+        ferramenta: f.id, ferramenta_desc: f.desc, codigo: codigo, qtd: Math.max(1, Number(i.qtd) || 1),
+        descricao: "Não voltou na devolução recebida pelo supervisor em " + dia + "." + (b.obs ? " " + limpa_(b.obs, 300) : ""),
+        tecnico: String(e.tecnico), login: String(e.login), foto: "", status: "aberta", comentario: "", atualizado_em: "" }, 0);
+      faltas++;
+    } else if (i.acao === "manutencao" && codigo) {
+      const p = pecasL.find(x => String(x.codigo) === codigo);
+      if (p && String(p.situacao) !== "manutencao") { p.situacao = "manutencao"; p.obs = limpa_(("Manutenção ao receber a devolução em " + dia + ". " + String(p.obs || "")).trim(), 300); gravar_("pecas", p, p._linha); manut++; }
+    }
+  });
+  // a devolução do técnico fica aprovada junto
+  if (e.conf_dev) { const c = ler_("conf").find(x => String(x.uid) === String(e.conf_dev));
+    if (c && String(c.status) === "pendente") { c.status = "aprovada"; c.comentario = "Recebida pelo supervisor" + (faltas ? " (" + faltas + " falta(s) viraram ocorrência)" : "") + "."; c.revisado_em = quando; gravar_("conf", c, c._linha); } }
+  e.status = "fechada"; e.fechado_em = quando;
+  e.fechamento = JSON.stringify({ itens: itens.map(i => ({ ferramenta: String(i.ferramenta || ""), codigo: limpa_(i.codigo, 20), acao: String(i.acao || ""), qtd: Number(i.qtd) || 1 })), obs: limpa_(b.obs, 500), semDevolucao: !e.conf_dev });
+  gravar_("ent", e, e._linha);
+  return { ok: true, faltas: faltas, manutencao: manut };
+}
+// inventário feito pelo próprio supervisor (auditoria): fica no histórico como conferência já aprovada
+function inventarioSalvar_(b) {
+  const kit = kits_().find(k => k.id === String(b.kit));
+  if (!kit) return { ok: false, erro: "Kit não encontrado." };
+  const quando = agora_();
+  gravar_("conf", { uid: Utilities.getUuid(), recebido_em: quando, criado_em: quando, kit: kit.id, kit_nome: kit.nome, tipo: "Inventário do supervisor",
+    tecnico: "Supervisor", login: "", local: limpa_(b.local, 120), lidas: Number(b.lidas) || 0, esperadas: Number(b.esperadas) || 0,
+    pendencias: Number(b.pendencias) || 0, obs: limpa_(b.obs, 2000), itens: JSON.stringify(b.itens || {}).slice(0, 45000),
+    pecas: JSON.stringify(b.pecas || {}).slice(0, 45000), alheias: "[]", assinatura: "", status: "aprovada", comentario: "Inventário do supervisor", revisado_em: quando, fotos: "[]" });
+  return { ok: true };
+}
+// regras da conferência do técnico conforme a entrega do kit; devolve erro (recusa) ou uma função que atualiza a entrega depois de gravar
+function regraEntrega_(kit, tipo, u) {
+  const linhas = ler_("ent"), ab = entAberta_(kit.id, linhas);
+  const outro = ab && String(ab.login) !== u.login;
+  const nada = () => { };
+  if (tipo === "Retirada do kit") {
+    if (outro && String(ab.status) === "aguardando") return { erro: "O " + kit.nome + " foi entregue a " + ab.tecnico + ". Só " + ab.tecnico + " pode receber." };
+    if (outro && String(ab.status) === "com_tecnico") return { erro: "O " + kit.nome + " está com " + ab.tecnico + ". É preciso que devolva antes." };
+    return { depois: (uid, criado) => {
+      if (ab && String(ab.status) === "aguardando") { ab.status = "com_tecnico"; ab.recebido_em = criado; ab.conf_receb = uid; gravar_("ent", ab, ab._linha); return; }
+      if (ab && String(ab.status) === "com_tecnico") return;   // conferiu de novo o kit que já está com ele
+      // devolução ainda não recebida pelo supervisor: fecha sem conferência para não travar o ciclo
+      if (ab && String(ab.status) === "devolucao") { ab.status = "fechada"; ab.fechado_em = criado; ab.fechamento = JSON.stringify({ itens: [], obs: "Fechada sozinha: nova retirada antes de o supervisor receber a devolução.", semConferencia: true }); gravar_("ent", ab, ab._linha); }
+      gravar_("ent", { uid: Utilities.getUuid(), kit: kit.id, kit_nome: kit.nome, login: u.login, tecnico: u.nome, local: "", prazo: "", obs: "", pendencias: JSON.stringify(pendenciasKit_(kit.id)),
+        status: "com_tecnico", entregue_em: criado, entregue_por: "Retirada pelo técnico (sem entrega do supervisor)", recebido_em: criado, conf_receb: uid,
+        devolvido_em: "", conf_dev: "", fechado_em: "", fechamento: "" }, 0);
+    } };
+  }
+  if (tipo === "Devolução do kit") {
+    if (outro && String(ab.status) !== "aguardando") return { erro: "O " + kit.nome + " está com " + ab.tecnico + ". Só " + ab.tecnico + " pode devolver." };
+    if (ab && String(ab.status) === "aguardando" && !outro) return { erro: "Você ainda não recebeu o " + kit.nome + ". Faça primeiro a retirada (conferir e receber)." };
+    return { depois: (uid, criado) => { if (ab && !outro && String(ab.status) === "com_tecnico") { ab.status = "devolucao"; ab.devolvido_em = criado; ab.conf_dev = uid; gravar_("ent", ab, ab._linha); } } };
+  }
+  if (outro && String(ab.status) === "com_tecnico") return { erro: "O " + kit.nome + " está com " + ab.tecnico + ". Só " + ab.tecnico + " faz a conferência periódica." };
+  return { depois: nada };
+}
+// última conferência de cada kit (para o aviso da conferência periódica no app)
+function ultimasConf_() { const u = {}; ler_("conf").forEach(c => { const k = String(c.kit), d = String(c.criado_em); if (!u[k] || d > u[k]) u[k] = d; }); return u; }
 
 /* ---------- ferramentas de um kit: adicionar, remover e ajustar a quantidade ---------- */
 const ehPerm_ = f => String(f.grupo || "permanente").trim().toLowerCase() === "permanente";
