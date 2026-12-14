@@ -309,7 +309,7 @@ const marcadoRev = r => r.rev === "corrigir" || r.rev === "corrigido";
 const emCorrecao = o => !enviado(o) && o.analise === "Devolvido" && itensCampo(o).some(it => marcadoRev(reg(o, it.codigo)));
 const travado = (o, it) => enviado(o) || (emCorrecao(o) && !marcadoRev(reg(o, it.codigo)));
 function etapaEnvio(o) {
-  if (o.analise === "Aprovado" && enviado(o)) return { t: o.ressalva ? "Encerrado com ressalva" : "Encerrado · liberado", c: o.ressalva ? "p-warn" : "p-ok" };
+  if (o.analise === "Aprovado" && enviado(o)) return { t: o.ressalva ? "Checklist completo com ressalva" : "Checklist completo", c: o.ressalva ? "p-warn" : "p-ok" };
   if (enviado(o)) return { t: "Concluída · em análise", c: "p-mob" };
   if (o.analise === "Devolvido") return { t: "Devolvido para correção", c: "p-bad" };
   return null; }
@@ -338,14 +338,14 @@ function telaObra(id) {
     UI.sinc ? null : h("p", { text: "Esta obra não está com você, ou ainda não chegou. Confira com o supervisor." }))); return; }
   topo(o.nome || o.id, o.id, "");
   const listas = (o.listas || []).filter(l => l.enviadaEm);
-  if (!UI.abaObra || UI.abaObraDe !== o.id) { UI.abaObra = listas.length && (!planejamento(o).liberada || sessionStorage.getItem("ckt-aba-" + o.id) === "mat") ? "mat" : "verif"; UI.abaObraDe = o.id; }   // antes da autorização, abre direto nos materiais
+  if (!UI.abaObra || UI.abaObraDe !== o.id) { UI.abaObra = listas.length && (!planejamento(o).liberada || sessionStorage.getItem("ckt-aba-" + o.id) === "mat") ? "mat" : "verif"; UI.abaObraDe = o.id; UI.matLista = null; }   // antes da autorização, abre direto nos materiais
   const ag = o.agenda || {}, hj = E.hoje || hoje();
   const kids = [];
   if (ag.fim) kids.push(h("div", { class: "notice" + (hj >= ag.fim && !enviado(o) ? " erro" : ""), text: hj >= ag.fim && !enviado(o)
     ? `Último dia na obra pela Agenda (${fmt(ag.fim)}). Faça a verificação final antes de sair.` : `Equipe na obra pela Agenda: ${fmt(ag.ini)} a ${fmt(ag.fim)}.` }));
   if (listas.length) kids.push(h("div", { class: "chips abas", role: "tablist" },
-    [["verif", "Verificação final" + (enviado(o) ? " ✓" : "")], ["mat", "Materiais · " + listas.reduce((t, l) => t + itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").length, 0) + " faltando"]].map(([k, t]) =>
-      h("button", { class: "chip", role: "tab", "aria-selected": String(UI.abaObra === k), "aria-pressed": String(UI.abaObra === k), onclick: () => { UI.abaObra = k; try { sessionStorage.setItem("ckt-aba-" + o.id, k); } catch (e) { } render(); scrollTo(0, 0); } }, t))));
+    [["verif", "Verificação final" + (enviado(o) ? " ✓" : "")], ["mat", "Lista de material", listas.reduce((t, l) => t + itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").length, 0)]].map(([k, t, n]) =>
+      h("button", { class: "chip", role: "tab", "aria-selected": String(UI.abaObra === k), "aria-pressed": String(UI.abaObra === k), onclick: () => { UI.abaObra = k; if (k === "mat") UI.matLista = null; try { sessionStorage.setItem("ckt-aba-" + o.id, k); } catch (e) { } render(); scrollTo(0, 0); } }, t, n ? h("span", { class: "chip-num", text: n }) : null))));
   if (UI.abaObra === "mat" && listas.length) { kids.push(...telaMateriais(o, listas)); $("#main").replaceChildren(...kids); return; }
   if (!planejamento(o).liberada) { kids.push(h("div", { class: "card vazio" }, h("h2", { text: "Aguardando a autorização do supervisor" }),
       h("p", { text: "O supervisor ainda está confirmando os itens com o cliente. Quando ele autorizar, a verificação desta obra aparece aqui." }),
@@ -358,7 +358,7 @@ function telaVerificacao(o) {
   const its = itensCampo(o), cats = [...new Set(its.map(i => i.categoria))], r = resumoCampo(o), est = etapaEnvio(o), corr = emCorrecao(o);
   const out = [];
   if (enviado(o)) out.push(h("div", { class: "notice " + (o.analise === "Aprovado" ? "ok" : ""), text: o.analise === "Aprovado"
-    ? `Checklist encerrado pelo supervisor em ${dataHora(o.analiseEm)}: obra liberada para mobilização.` + (o.ressalva ? " Ressalva: " + o.ressalva : "") + (o.analiseObs ? " Comentário: " + o.analiseObs : "")
+    ? `Checklist completo: encerrado pelo supervisor em ${dataHora(o.analiseEm)}.` + (o.ressalva ? " Ressalva: " + o.ressalva : "") + (o.analiseObs ? " Comentário: " + o.analiseObs : "")
     : `Verificação concluída em ${dataHora(o.enviadoCampo)}. Aguardando o supervisor encerrar.` }));
   else if (o.analise === "Devolvido") out.push(h("div", { class: "notice erro", text: "Devolvida para correção" + (o.analiseObs ? ": " + o.analiseObs : ".") + " Só os itens marcados podem ser alterados." }));
   out.push(h("section", { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
@@ -400,19 +400,19 @@ function rodapeEnvio(o, its, r, corr) {
   const bt = h("button", { class: "btn wa", style: "min-height:52px", disabled: bloqueio || UI.enviando ? true : null }, UI.enviando ? "Concluindo…" : bloqueio || "Concluir verificação");
   bt.onclick = () => folhaConcluir(o, its, r);
   const out = [bt];
-  if (semConf.length && !aCorrigir.length && !vazios.length && !incompletos.length) out.push(h("button", { class: "btn sec", onclick: () => { UI.abaObra = "mat"; try { sessionStorage.setItem("ckt-aba-" + o.id, "mat"); } catch (e) { } render(); scrollTo(0, 0); } }, "Ir para a conferência de material"));
+  if (semConf.length && !aCorrigir.length && !vazios.length && !incompletos.length) out.push(h("button", { class: "btn sec", onclick: () => { UI.abaObra = "mat"; UI.matLista = null; try { sessionStorage.setItem("ckt-aba-" + o.id, "mat"); } catch (e) { } render(); scrollTo(0, 0); } }, "Ir para a conferência de material"));
   return out; }
 // listas enviadas ao campo com itens ainda sem conferir (no celular ou na central)
 function listasSemConferir(o) { return (o.listas || []).filter(l => l.enviadaEm).map(l => ({ l, n: faltandoDe(l).filter(x => x.semConferir).length })).filter(x => x.n); }
 // etapa 1 da conclusão: resumo, responsável do cliente e assinatura (opcional), confirmação
 function folhaConcluir(o, its, r) {
   const ls = (o.listas || []).filter(l => l.enviadaEm), falt = ls.flatMap(l => faltandoDe(l).map(x => ({ ...x, l })));
-  const nome = h("input", { class: "busca", placeholder: "Nome do responsável do cliente (opcional)", value: o.clienteNome || "" });
   const cv = h("canvas", { class: "assin-box", width: 600, height: 200 }); let riscou = false;
   const ctx = cv.getContext("2d"); ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.strokeStyle = "#14232F";
   const pos = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
   let des = false;
-  cv.addEventListener("pointerdown", e => { des = true; riscou = true; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y); });
+  const ok = h("button", { class: "btn wa", style: "flex:1", disabled: true, onclick: () => { if (!riscou) { toast("Assine para concluir."); return; } const ass = cv.toDataURL("image/png").split(",")[1]; fundo.remove(); enviarChecklist(o, { assinatura: ass }); } }, "Assinar e concluir");
+  cv.addEventListener("pointerdown", e => { des = true; riscou = true; ok.disabled = false; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y); });
   cv.addEventListener("pointermove", e => { if (!des) return; const [x, y] = pos(e); ctx.lineTo(x, y); ctx.stroke(); });
   cv.addEventListener("pointerup", () => { des = false; });
   const fundo = h("div", { class: "mat-folha-fundo", onclick: e => { if (e.target === fundo) fundo.remove(); } },
@@ -420,11 +420,11 @@ function folhaConcluir(o, its, r) {
       h("b", { style: "font-size:17px", text: "Concluir verificação" }),
       h("div", { class: "conc-resumo" }, h("div", {}, h("b", { style: "color:var(--ok)", text: r.sim }), "Sim"), h("div", {}, h("b", { style: r.nao ? "color:var(--bad)" : "", text: r.nao }), "Com problema"), h("div", {}, h("b", { text: r.na }), "N/A")),
       ls.length ? h("span", { class: "meta", text: falt.length ? `Material: ${falt.length} item(ns) faltando vão para o supervisor resolver (${falt.filter(x => x.zero).length} não vieram, ${falt.filter(x => x.parcial).length} parciais).` : "Material: todas as listas chegaram completas." }) : null,
-      h("span", { class: "meta", text: "Depois de concluída, a verificação fica só para leitura. Material que chegar depois ainda pode ser marcado na aba de materiais." }),
-      h("b", { style: "font-size:14px;margin-top:4px", text: "Responsável do cliente na obra (opcional)" }), nome,
-      h("div", { class: "row" }, h("span", { class: "meta grow", text: "Assinatura com o dedo (opcional)" }), h("button", { class: "more", onclick: () => { ctx.clearRect(0, 0, cv.width, cv.height); riscou = false; } }, "Limpar")), cv,
+      h("span", { class: "meta", text: "Depois de concluída, a verificação e as listas de material ficam só para leitura. A decisão do supervisor sobre o que faltou aparece em cada item." }),
+      h("div", { class: "row", style: "margin-top:4px" }, h("b", { class: "grow", style: "font-size:14px", text: `Assinatura do técnico · ${C.autor || C.usuario || "técnico"} (obrigatória)` }),
+        h("button", { class: "more", onclick: () => { ctx.clearRect(0, 0, cv.width, cv.height); riscou = false; ok.disabled = true; } }, "Limpar")), cv,
       h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn sec", style: "flex:0 0 auto", onclick: () => fundo.remove() }, "Voltar"),
-        h("button", { class: "btn wa", style: "flex:1", onclick: () => { const ass = riscou ? cv.toDataURL("image/png").split(",")[1] : ""; fundo.remove(); enviarChecklist(o, { clienteNome: nome.value.trim(), assinatura: ass }); } }, "Confirmar conclusão"))));
+        ok)));
   document.body.append(fundo); }
 
 function linhaItem(o, it, num) {
@@ -478,19 +478,37 @@ const itensConferir = l => (l.itens || []).filter(i => i.cor !== "excluido" && i
 const numQtd = q => { const x = parseFloat(String(q || "").replace(",", ".")); return isNaN(x) ? 0 : x; };
 const fmtQ = x => String(+(+x).toFixed(2)).replace(".", ",");
 function marcarMat(l, n, patch) {
+  if (l.obra && enviado(obraView(l.obra))) { toast("Verificação concluída: a lista está travada."); return; }
   P.mat = P.mat || {}; const atual = confDe(l, n);
   (P.mat[l.uid] = P.mat[l.uid] || {})[n] = { ...atual, ...patch }; salvarP(); render(); agendarSync(); }
 function faltandoDe(l) {
   return itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").map(i => { const c = confDe(l, i.n), prev = numQtd(i.qtd), rec = c.s === "parcial" ? numQtd(c.rec) : 0;
     return { i, rec, falta: Math.max(0, prev - rec), parcial: c.s === "parcial", zero: c.s === "zero", semConferir: !c.s }; }); }
+// menu "Verificar lista de material": um cartão por lista (Infra elétrica, Infra hidráulica…); o toque abre a conferência
+function menuListas(o, listas) {
+  const out = [h("div", { style: "display:flex;flex-direction:column;gap:2px" }, h("b", { style: "font-size:17px", text: "Verificar lista de material" }),
+    h("span", { class: "meta", text: "Escolha a lista para conferir item a item, com o PDF ao lado." }))];
+  for (const x of listas) {
+    const v = itensConferir(x), ok = v.filter(i => confDe(x, i.n).s === "ok").length, sem = v.filter(i => !confDe(x, i.n).s).length, falt = v.length - ok - sem;
+    const st = !v.length ? ["p-na", "Sem itens"] : sem === v.length ? ["p-na", "Não iniciada"] : sem ? ["p-mob", "Em conferência"] : falt ? ["p-bad", falt + " faltando"] : ["p-ok", "Completa"];
+    out.push(h("button", { class: "card lista-menu", onclick: () => { UI.matLista = x.uid; UI.matFiltro = "todos"; UI.matVista = "lista"; render(); scrollTo(0, 0); } },
+      h("div", { class: "row" }, h("div", { class: "grow", style: "text-align:left" }, h("b", { style: "font-size:16px", text: nomeLista(x) }),
+          h("div", { class: "meta", text: [x.tipo, x.revisao ? "rev. " + x.revisao : "", v.length + " itens"].filter(Boolean).join(" · ") })),
+        h("span", { class: "pill " + st[0], text: st[1] }), h("span", { class: "lista-seta", text: "›" })),
+      h("div", { class: "prog" }, h("i", { style: `width:${Math.round(ok / (v.length || 1) * 100)}%` })),
+      h("div", { class: "meta", style: "text-align:left", text: `${ok} de ${v.length} chegaram` + (falt ? ` · ${falt} faltando` : "") + (sem ? ` · ${sem} a conferir` : "") })));
+  }
+  return out; }
 function telaMateriais(o, listas) {
-  UI.matLista = listas.some(l => l.uid === UI.matLista) ? UI.matLista : listas[0].uid; UI.matFiltro = UI.matFiltro || "todos";
+  if (!listas.some(l => l.uid === UI.matLista)) UI.matLista = null;
+  if (!UI.matLista) return menuListas(o, listas);
+  UI.matFiltro = UI.matFiltro || "todos";
+  const trav = enviado(o);
   const l = listas.find(x => x.uid === UI.matLista), vale = itensConferir(l), fora = (l.itens || []).length - vale.length;
   const ok = vale.filter(i => confDe(l, i.n).s === "ok").length, falt = vale.length - ok, env = (l.envios || []).slice(-1)[0];
   const zeroN = vale.filter(i => confDe(l, i.n).s === "zero").length, semN = vale.filter(i => !confDe(l, i.n).s).length;
   const out = [];
-  if (listas.length > 1) out.push(h("div", { class: "chips abas" }, listas.map(x => { const v = itensConferir(x), k = v.filter(i => confDe(x, i.n).s === "ok").length;
-    return h("button", { class: "chip", "aria-pressed": String(x.uid === l.uid), onclick: () => { UI.matLista = x.uid; UI.matFiltro = "todos"; render(); scrollTo(0, 0); } }, `${nomeLista(x)} ${k}/${v.length}`); })));
+  out.push(h("button", { class: "more", style: "align-self:flex-start;font-size:15px", onclick: () => { UI.matLista = null; render(); scrollTo(0, 0); } }, "‹ Voltar às listas de material"));
   out.push(h("section", { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
     h("div", { class: "row" }, h("div", { class: "grow" }, h("b", { style: "font-size:15px", text: nomeLista(l) }), h("div", { class: "meta", text: [l.tipo, l.revisao ? "rev. " + l.revisao : ""].filter(Boolean).join(" · ") })),
       null),
@@ -498,24 +516,26 @@ function telaMateriais(o, listas) {
     h("div", { class: "meta", text: `${ok} chegaram · ${vale.length - ok - semN} faltando (${zeroN} não veio) · ${semN} a conferir` })));
   // conferência e PDF lado a lado: duas abas na mesma tela, sem sair do app
   UI.matVista = l.pdf ? (UI.matVista || "lista") : "lista";
-  if (l.pdf) out.push(h("div", { class: "mat-vista" }, [["lista", "☑ Conferir itens"], ["pdf", "📄 Ver PDF da lista"]].map(([k, t]) =>
+  if (l.pdf) out.push(h("div", { class: "mat-vista" }, [["lista", enviado(o) ? "☑ Itens e decisões" : "☑ Conferir itens"], ["pdf", "📄 Ver PDF da lista"]].map(([k, t]) =>
     h("button", { "aria-pressed": String(UI.matVista === k), onclick: () => { UI.matVista = k; render(); scrollTo(0, 0); } }, t))));
   if (UI.matVista === "pdf") { out.push(visorPdf(l)); return out; }
   const decs = vale.filter(i => confDe(l, i.n).s !== "ok").map(i => ((l.analise || {})[i.n] || {}).d).filter(Boolean);
   const nRep = decs.filter(d => d === "reposicao").length, nEnv = decs.filter(d => d === "enviado").length;
-  if (nRep || nEnv) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: "O supervisor respondeu: " + [nRep ? `${nRep} item(ns) com reposição pedida` : "", nEnv ? `${nEnv} já enviado(s) à obra` : ""].filter(Boolean).join(" e ") + ". Quando chegar, marque ✓." }));
-  if (env) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
-  out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
+  if (trav) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: `Verificação concluída em ${dataHora(o.enviadoCampo)}: a lista fica só para leitura. Em cada item que faltou aparece a decisão do supervisor.` }));
+  else if (nRep || nEnv) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: "O supervisor respondeu: " + [nRep ? `${nRep} item(ns) com reposição pedida` : "", nEnv ? `${nEnv} já enviado(s) à obra` : ""].filter(Boolean).join(" e ") + ". Quando chegar, marque ✓." }));
+  if (env && !trav) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
+  if (!trav) out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
   out.push(h("div", { class: "chips" }, [["todos", "Todos"], ["sem", "A conferir " + semN], ["falt", "Faltando " + falt], ["ok", "Chegaram " + ok]].map(([k, t]) =>
     h("button", { class: "chip", "aria-pressed": String(UI.matFiltro === k), onclick: () => { UI.matFiltro = k; render(); } }, t))));
   let lista = vale; if (UI.matFiltro === "sem") lista = vale.filter(i => !confDe(l, i.n).s); if (UI.matFiltro === "falt") lista = vale.filter(i => confDe(l, i.n).s !== "ok"); if (UI.matFiltro === "ok") lista = vale.filter(i => confDe(l, i.n).s === "ok");
-  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => linhaMat(l, i)) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
+  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => linhaMat(l, i, trav)) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
   out.push(card);
   if (fora) out.push(h("p", { class: "meta", style: "margin:0", text: `${fora} item(ns) fora da conferência: excluído(s) ou a definir pela engenharia.` }));
-  out.push(h("button", { class: "btn wa", style: "min-height:52px", disabled: UI.enviandoMat ? true : null, onclick: () => folhaEnvioMat(l) },
+  if (!trav) out.push(h("button", { class: "btn wa", style: "min-height:52px", disabled: UI.enviandoMat ? true : null, onclick: () => folhaEnvioMat(l) },
     UI.enviandoMat ? "Enviando…" : (env ? "Enviar atualização ao supervisor · " : "Enviar o que falta ao supervisor · ") + falt));
   return out; }
-function linhaMat(l, i) {
+function linhaMat(l, i, trav) {
+  if (trav) return linhaMatTravada(l, i);
   const c = confDe(l, i.n), s = c.s || "", prev = numQtd(i.qtd), rec = s === "parcial" ? numQtd(c.rec) : 0, chave = "parc|" + l.uid + "|" + i.n, aberto = s === "parcial" && UI.abertos.has(chave);
   const etq = i.cor === "novo" ? h("span", { class: "etq etq-novo", text: "Novo" }) : i.cor === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : null;
   const box = h("button", { class: "mat-box mat-" + (s || "nada"), "aria-label": "Chegou completo", "aria-pressed": String(s === "ok"),
@@ -536,6 +556,25 @@ function linhaMat(l, i) {
     h("span", { class: "meta", text: "de " + i.qtd }),
     h("button", { class: "it-b", onclick: () => { const r = rec + 1; if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }, "+")));
   return h("div", { class: "mat-linha" + (s === "zero" ? " mat-l-zero" : "") }, box, txt, h("div", { class: "mat-acoes" }, parc, zero)); }
+// depois da conclusão: a lista fica só para leitura e cada item que faltou mostra a decisão do supervisor
+function textoDecisao(dec) {
+  if (dec.d === "reposicao") return "Reposição pedida" + (dec.prev ? " · entrega até " + fmt(dec.prev) : "") + (dec.sr ? " · " + dec.sr : "");
+  if (dec.d === "enviado") return "Enviado à obra" + (dec.envio ? " em " + fmt(dec.envio) : "");
+  if (dec.d === "aceito") return "Aceito sem reposição";
+  return ""; }
+function linhaMatTravada(l, i) {
+  const c = confDe(l, i.n), s = c.s || "", prev = numQtd(i.qtd), rec = s === "parcial" ? numQtd(c.rec) : 0, dec = (l.analise || {})[i.n] || {};
+  const etq = i.cor === "novo" ? h("span", { class: "etq etq-novo", text: "Novo" }) : i.cor === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : null;
+  const box = h("span", { class: "mat-box mat-" + (s || "nada"), style: "cursor:default", "aria-label": s === "ok" ? "Chegou" : "Faltou" }, s === "ok" ? "✓" : s === "parcial" ? "½" : s === "zero" ? "✕" : "");
+  const conf = s === "ok" ? "Chegou completo" : s === "zero" ? "Não veio" : s === "parcial" ? `Chegou ${fmtQ(rec)} de ${i.qtd}` : "Sem conferir";
+  const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
+    h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, (i.qtd || "") + " " + (i.un || "")].filter(Boolean).join(" · ") + " · " + conf }));
+  if (s !== "ok") txt.append(dec.d
+    ? h("div", { class: "mat-dec " + dec.d }, h("b", { text: "Decisão do supervisor: " + textoDecisao(dec) }),
+        dec.obs ? h("span", { text: "Observação: " + dec.obs }) : null,
+        h("span", { class: "meta", text: [dec.por, dec.em ? dataHora(dec.em) : ""].filter(Boolean).join(" · ") }))
+    : h("div", { class: "mat-dec espera" }, h("b", { text: "Aguardando a decisão do supervisor" })));
+  return h("div", { class: "mat-linha" + (s === "zero" ? " mat-l-zero" : "") }, box, txt); }
 function folhaEnvioMat(l) {
   const f = faltandoDe(l), vale = itensConferir(l);
   const obs = h("textarea", { placeholder: "Observação (opcional) · pode ditar pelo microfone do teclado", style: "min-height:60px" });
@@ -682,7 +721,7 @@ async function enviarPdf(o) {
   const W = 210, M = 12, r = resumo(o); let y = 12;
   const NAVY = [0, 43, 73], CINZA = [96, 96, 96];
   const cab = () => { doc.addImage(logoData, "PNG", M, 8, 34, 9); doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...NAVY);
-    doc.text("CHECKLIST DE PRÉ-INSTALAÇÃO", W - M, 12, { align: "right" }); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...CINZA);
+    doc.text("CHECKLIST DE INSTALAÇÃO", W - M, 12, { align: "right" }); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...CINZA);
     doc.text(o.id + " · " + (o.nome || ""), W - M, 16.5, { align: "right" }); doc.setDrawColor(102, 211, 205); doc.setLineWidth(0.8); doc.line(M, 20, W - M, 20); y = 25; };
   cab();
   doc.setFontSize(9); doc.setTextColor(29, 29, 27);

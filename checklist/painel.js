@@ -149,7 +149,7 @@ function telaSenha(m) {
       h("label", { class: "f" }, "Senha do Painel do Diário", h("input", { id: "p-diario", type: "password", required: true, autocomplete: "off" })),
       h("label", { class: "f" }, "Seu nome", h("input", { id: "p-nome", required: true, autocomplete: "name" })),
       h("label", { class: "f" }, "Usuário (sem espaço, ex.: gabriel.monteiro)", h("input", { id: "p-login", required: true, autocomplete: "username", pattern: "[a-zA-Z0-9._-]{3,30}" })),
-      h("label", { class: "f" }, "E-mail (recebe os avisos e o termo de liberação)", h("input", { id: "p-email", type: "email", autocomplete: "email" })),
+      h("label", { class: "f" }, "E-mail (recebe os avisos e o PDF do checklist completo)", h("input", { id: "p-email", type: "email", autocomplete: "email" })),
       h("label", { class: "f" }, "Sua senha (mínimo 8)", h("input", { id: "p-senha", type: "password", required: true, minlength: "8", autocomplete: "new-password" })),
       h("label", { class: "f" }, "Repita a senha", h("input", { id: "p-senha2", type: "password", required: true, autocomplete: "new-password" })),
       h("button", { class: "btn", type: "submit" }, "Criar e entrar"), msg)); }
@@ -394,7 +394,7 @@ function campoResumo(o) { const its = itensAtivos().filter(ehDoCampo); let sim =
   const total = its.length - na; return { sim, nao, na, total, vazio: total - sim - nao }; }
 function statusCampo(o) {
   if (!planejamento(o).liberada) return { k: "bloq", t: "Aguardando autorização", c: "p-na" };
-  if (o.enviadoCampo && o.analise === "Aprovado") return { k: "aprov", t: o.ressalva ? "Encerrado com ressalva" : "Encerrado · liberado", c: o.ressalva ? "p-warn" : "p-ok" };
+  if (o.enviadoCampo && o.analise === "Aprovado") return { k: "aprov", t: o.ressalva ? "Checklist completo com ressalva" : "Checklist completo", c: o.ressalva ? "p-warn" : "p-ok" };
   if (o.enviadoCampo) return { k: "analisar", t: "Concluído pelo técnico · analisar", c: "p-mob" };
   const q = campoResumo(o);
   if (o.analise === "Devolvido") return { k: "devol", t: `Devolvido ao técnico · ${q.sim + q.nao}/${q.total}`, c: "p-bad" };
@@ -406,7 +406,7 @@ async function analisar(o, decisao, obs, ressalva) {
   const d = { id: o.id, analise: decisao, analiseEm: decisao ? new Date().toISOString() : "", analiseObs: obs || "", ressalva: decisao === "Aprovado" ? (ressalva || "") : "" };
   if (!decisao) d.termo = "";
   if (decisao === "Devolvido") d.enviadoCampo = "";   // volta a ficar editável no app do técnico
-  const ok = await salvarObra(d, decisao === "Aprovado" ? "Checklist encerrado: obra liberada para mobilização" : decisao === "Devolvido" ? "Checklist devolvido automaticamente ao técnico com os itens para corrigir" : "Checklist reaberto: voltou para análise");
+  const ok = await salvarObra(d, decisao === "Aprovado" ? "Checklist completo" : decisao === "Devolvido" ? "Checklist devolvido automaticamente ao técnico com os itens para corrigir" : "Checklist reaberto: voltou para análise");
   if (ok && decisao === "Devolvido" && !CENTRAL.url) { UI.link = o.id; render(); }
 }
 function revControle(o, it) {   // Aceitar / Corrigir um item durante a análise
@@ -442,9 +442,9 @@ function blocoAnalise(o) {
     if (st.k === "analisar") kids.push(...blocoEncerrar(o, naos, corrigidos, marcados));
     else { if (o.analiseObs) kids.push(h("p", { class: "meta", style: "margin:0", text: "Comentário: " + o.analiseObs }));
       if (o.ressalva) kids.push(h("div", { class: "notice warn", text: "Encerrado com ressalva: " + o.ressalva }));
-      kids.push(h("div", { class: "row" }, h("button", { class: "btn", onclick: () => pdfLiberacao(o) }, "Baixar termo de liberação"),
-        o.termo ? h("a", { class: "more", href: "https://drive.google.com/file/d/" + o.termo + "/view", target: "_blank", rel: "noopener" }, "Termo salvo no Drive") : null,
-        h("button", { class: "more", onclick: () => { if (confirm("Reabrir o checklist? Ele volta para análise e o termo deixa de valer.")) analisar(o, "", ""); } }, "Reabrir checklist"))); } }
+      kids.push(h("div", { class: "row" }, h("button", { class: "btn", onclick: () => pdfLiberacao(o) }, "Baixar PDF do checklist completo"),
+        o.termo ? h("a", { class: "more", href: "https://drive.google.com/file/d/" + o.termo + "/view", target: "_blank", rel: "noopener" }, "PDF salvo no Drive") : null,
+        h("button", { class: "more", onclick: () => { if (confirm("Reabrir o checklist? Ele volta para análise e o PDF do checklist completo deixa de valer.")) analisar(o, "", ""); } }, "Reabrir checklist"))); } }
   if (st.k !== "aprov") kids.push(h("button", { class: "more", style: "align-self:flex-start", onclick: () => pdfLiberacao(o) }, "Baixar PDF do checklist (prévia)"));
   return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px;border-width:2px;border-color:" + cor }, ...kids); }
 
@@ -462,30 +462,30 @@ function condicoesEncerrar(o, naos, corrigidos) {
     { ok: !pendFora.length, t: "Pendências aceitas com quem resolve e prazo até a mobilização", d: pendFora.length ? "Ver: " + pendFora.map(i => i.codigo).join(", ") : "" }]; }
 function blocoEncerrar(o, naos, corrigidos, marcados) {
   const out = [h("p", { class: "meta", style: "margin:0", text: "Avalie cada item com Não: Aceitar ou Corrigir. Para pedir correção de um item com Sim ou N/A, use o botão Corrigir na tabela da obra, mais abaixo." })];
-  const obs = h("textarea", { placeholder: marcados.length ? "Comentário geral para o técnico (opcional)" : "Comentário (opcional, vai no termo)", style: "min-height:52px" });
+  const obs = h("textarea", { placeholder: marcados.length ? "Comentário geral para o técnico (opcional)" : "Comentário (opcional, vai no PDF)", style: "min-height:52px" });
   if (marcados.length) {
     out.push(h("div", { class: "resumo-aval" }, h("b", { text: `${marcados.length} item(ns) para corrigir: ${marcados.map(i => i.codigo).join(", ")}` }), h("label", { class: "f" }, "Comentário", obs),
       h("button", { class: "btn", style: "background:var(--bad);align-self:flex-start", onclick: e => { e.target.disabled = true; analisar(o, "Devolvido", obs.value.trim()); } }, "Devolver ao técnico para corrigir")));
     return out; }
   const cond = condicoesEncerrar(o, naos, corrigidos), duro = cond.some(c => !c.ok && c.duro), falhas = cond.filter(c => !c.ok), tudoOk = !falhas.length;
-  const ress = h("textarea", { placeholder: "Por que liberar mesmo assim? (vai no termo e nos indicadores)", style: "min-height:52px" });
-  const bt = h("button", { class: "btn" + (tudoOk ? " wa" : ""), disabled: duro || null, style: tudoOk ? "" : "background:var(--warn)" }, tudoOk ? "Encerrar e liberar mobilização" : "Encerrar com ressalva");
+  const ress = h("textarea", { placeholder: "Por que completar mesmo assim? (vai no PDF e nos indicadores)", style: "min-height:52px" });
+  const bt = h("button", { class: "btn" + (tudoOk ? " wa" : ""), disabled: duro || null, style: tudoOk ? "" : "background:var(--warn)" }, tudoOk ? "Checklist completo" : "Checklist completo com ressalva");
   bt.onclick = async () => { if (!tudoOk && !ress.value.trim()) { toast("Escreva o motivo da ressalva."); ress.focus(); return; }
-    bt.disabled = true; bt.textContent = "Encerrando…"; await encerrarChecklist(o, obs.value.trim(), tudoOk ? "" : ress.value.trim()); };
-  out.push(h("div", { class: "resumo-aval" }, h("b", { text: "Condições para encerrar" }),
+    bt.disabled = true; bt.textContent = "Salvando…"; await encerrarChecklist(o, obs.value.trim(), tudoOk ? "" : ress.value.trim()); };
+  out.push(h("div", { class: "resumo-aval" }, h("b", { text: "Condições para o checklist completo" }),
     h("ul", { class: "cond-lista" }, cond.map(c => h("li", { class: c.ok ? "ok" : c.duro ? "bad" : "warn" }, h("span", { class: "cond-ic", text: c.ok ? "✓" : "✗" }),
       h("span", {}, c.t, c.d ? h("span", { class: "meta", text: " · " + c.d }) : null, c.ir ? h("button", { class: "more", style: "margin-left:6px", onclick: () => { UI.obra = null; UI.aba = "materiais"; UI.mfiltro = "novo"; render(); scrollTo(0, 0); } }, "resolver") : null)))),
     h("label", { class: "f" }, "Comentário", obs),
     !tudoOk && !duro ? h("label", { class: "f" }, "Motivo da ressalva", ress) : null,
-    duro ? h("p", { class: "meta", style: "margin:0", text: "Avalie todos os itens com Não para poder encerrar." }) : null, bt));
+    duro ? h("p", { class: "meta", style: "margin:0", text: "Avalie todos os itens com Não para completar o checklist." }) : null, bt));
   return out; }
 async function encerrarChecklist(o, obs, ressalva) {
   await analisar(o, "Aprovado", obs, ressalva);
   const ob = D.obras[o.id]; if (!ob || ob.analise !== "Aprovado") return;
-  try { const b64 = await pdfLiberacao(ob, { salvar: true }); toast("Salvando o termo no Drive…");
+  try { const b64 = await pdfLiberacao(ob, { salvar: true }); toast("Salvando o PDF no Drive…");
     const r = await api({ acao: "supSalvarTermo", obra: ob.id, b64 }); ob.termo = r.id; gravar("supt-dados", D);
-    toast(r.email ? "Termo salvo no Drive e enviado para " + r.email : "Termo salvo no Drive"); render(); }
-  catch (e) { toast("Encerrado, mas o termo não foi salvo: " + e.message + ". Use “Baixar termo de liberação”."); } }
+    toast(r.email ? "PDF salvo no Drive e enviado para " + r.email : "PDF salvo no Drive"); render(); }
+  catch (e) { toast("Checklist completo, mas o PDF não foi salvo: " + e.message + ". Use “Baixar PDF do checklist completo”."); } }
 
 /* ---------- pendências: todos os "Não" das obras ativas ---------- */
 function pendencias() { const out = [];
@@ -536,7 +536,7 @@ function definirSenha(chave, min, max, salvar) {
   return h("span", { class: "row", style: "gap:6px" }, inp, h("button", { class: "btn", style: "padding:7px 10px;font-size:12px", onclick: ok }, "Salvar"),
     h("button", { class: "more", onclick: () => { UI.editSenha = null; render(); } }, "Cancelar"), msg); }
 /* ---------- acesso: minha senha, supervisores e avisos por e-mail ---------- */
-/* ---------- PDF de liberação para mobilização ---------- */
+/* ---------- PDF do checklist completo ---------- */
 let logoSup = null;
 const imgDims = src => new Promise(ok => { const i = new Image(); i.onload = () => ok({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => ok(null); i.src = src; });
 async function pdfLiberacao(o, opc) {
@@ -549,7 +549,7 @@ async function pdfLiberacao(o, opc) {
   const aprovado = o.enviadoCampo && o.analise === "Aprovado", q = campoResumo(o), pl = planejamento(o);
   let y = 0;
   const cab = () => { doc.addImage(logoSup, "PNG", M, 8, 34, 9); doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...NAVY);
-    doc.text(aprovado ? "TERMO DE LIBERAÇÃO PARA MOBILIZAÇÃO" : "CHECKLIST DE PRÉ-INSTALAÇÃO", W - M, 12, { align: "right" });
+    doc.text(aprovado ? "CHECKLIST DE INSTALAÇÃO COMPLETO" : "CHECKLIST DE INSTALAÇÃO", W - M, 12, { align: "right" });
     doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...CINZA); doc.text(o.id + " · " + (o.nome || ""), W - M, 16.5, { align: "right" });
     doc.setDrawColor(102, 211, 205); doc.setLineWidth(0.8); doc.line(M, 20, W - M, 20); y = 26; doc.setTextColor(...TXT); };
   const quebra = alt => { if (y + alt > 284) { doc.addPage(); cab(); return true; } return false; };
@@ -564,17 +564,18 @@ async function pdfLiberacao(o, opc) {
       y += alt; doc.setDrawColor(213, 222, 229); doc.setLineWidth(0.2); doc.line(M, y - 1, W - M, y - 1); } y += 3; };
   const rot = s => s === "Concluído" ? "Sim" : s === "Não aplicável" ? "N/A" : s ? "Não" : "—";
   const corResp = t => t === "Sim" ? [30, 123, 74] : t === "Não" ? [163, 18, 42] : [96, 96, 96];
+  // data em que o item foi concluído; pendência ainda aberta aparece como "em aberto"
+  const concluidoEm = g => g.status === "Concluído" ? fmt(g.concl) : g.status === "Pendente" || g.status === "Em andamento" ? "em aberto" : "";
   cab();
   // situação
   const comRess = aprovado && o.ressalva;
   doc.setFillColor(...(aprovado && !comRess ? [221, 243, 230] : [255, 240, 199])); doc.roundedRect(M, y - 4, W - 2 * M, 12, 2, 2, "F");
   doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...(aprovado && !comRess ? [30, 123, 74] : [138, 90, 0]));
-  doc.text(comRess ? "CHECKLIST ENCERRADO COM RESSALVA · MOBILIZAÇÃO LIBERADA" : aprovado ? "CHECKLIST ENCERRADO · OBRA LIBERADA PARA MOBILIZAÇÃO" : "DOCUMENTO DE CONFERÊNCIA · CHECKLIST AINDA NÃO ENCERRADO", M + 4, y + 3.5); y += 14; doc.setTextColor(...TXT);
+  doc.text(comRess ? "CHECKLIST COMPLETO COM RESSALVA" : aprovado ? "CHECKLIST COMPLETO" : "DOCUMENTO DE CONFERÊNCIA · CHECKLIST AINDA NÃO COMPLETO", M + 4, y + 3.5); y += 14; doc.setTextColor(...TXT);
   doc.setFontSize(9);
   const info = [["Obra", (o.id + " · " + (o.nome || ""))], ["Cliente", o.cliente], ["Cidade/UF", o.cidade], ["Modelo / tipo de ETE", o.modelo], ["Responsável ECTAS", o.respEctas], ["Contato do cliente", [o.contato, o.telefone].filter(Boolean).join(" · ")],
     ["Técnico de campo", o.tecnico], ["Previsão de mobilização", fmt(o.previsaoMob)], ["Autorizado ao campo", o.liberadoCampo ? dataHora(o.liberadoCampo) + (o.liberadoPor ? " por " + o.liberadoPor : "") : ""],
     ["Verificação concluída", o.enviadoCampo ? dataHora(o.enviadoCampo) + (o.enviadoPor ? " por " + o.enviadoPor : "") : "ainda não concluída"],
-    ["Responsável do cliente", o.clienteNome],
     ["Encerramento", o.analise ? (o.analise === "Aprovado" ? "Encerrado" : o.analise) + " em " + dataHora(o.analiseEm) + (o.analisePor ? " por " + o.analisePor : "") : "pendente"], ["Comentário", o.analiseObs], ["RESSALVA", aprovado ? o.ressalva : ""],
     ["Resultado", `Campo: ${q.sim} Sim · ${q.nao} Não · ${q.na} N/A · ${q.vazio} sem resposta · Supervisor (planejamento e cliente p/ mobilização): ${pl.ok}/${pl.total}`]];
   for (const [k, v] of info) { if (!v) continue; doc.setFont("helvetica", "bold"); doc.text(k + ":", M, y); doc.setFont("helvetica", "normal"); const t = doc.splitTextToSize(String(v), W - 2 * M - 46); quebra(t.length * 4.4); doc.text(t, M + 46, y); y += 4.4 * t.length; }
@@ -584,15 +585,18 @@ async function pdfLiberacao(o, opc) {
     tabela([["Cód.", 15], ["Item", 62], ["Quem resolve", 24], ["Prazo", 18], ["O que falta", W - 2 * M - 119]], pend.map(p => [p.it.codigo, p.it.item, p.g.parte || "—", p.g.prev ? fmt(p.g.prev) + (p.venc ? " (vencido)" : "") : "—", p.g.obs || ""])); }
   const plan = itensPlanejamento();
   if (plan.length) { titulo("Planejamento (supervisor)");
-    tabela([["Cód.", 15], ["Item", 76], ["Resp.", 13], ["Planejada", 19], ["Executada", 19], ["Observação", W - 2 * M - 142]], plan.map(it => { const g = reg(o, it.codigo); return [it.codigo, it.item, rot(g.status), fmt(g.prev), fmt(g.concl), g.obs || ""]; }), [2, corResp]); }
+    tabela([["Cód.", 15], ["Item", 80], ["Resp.", 13], ["Prazo", 17], ["Concluído em", 20], ["Observação", W - 2 * M - 145]], plan.map(it => { const g = reg(o, it.codigo); return [it.codigo, it.item, rot(g.status), fmt(g.prev), concluidoEm(g), [g.parte ? "Resolve: " + g.parte : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
   const cliPdf = itensCliente();
   if (cliPdf.length) { titulo("Confirmação com o cliente (supervisor)");
-    tabela([["Cód.", 15], ["Item", 76], ["Resp.", 13], ["Prazo", 19], ["Confirmado", 19], ["Observação", W - 2 * M - 142]], cliPdf.map(it => { const g = reg(o, it.codigo); return [it.codigo, it.item, rot(g.status), fmt(g.prev), fmt(g.concl), g.obs || ""]; }), [2, corResp]); }
+    tabela([["Cód.", 15], ["Item", 80], ["Resp.", 13], ["Prazo", 17], ["Concluído em", 20], ["Observação", W - 2 * M - 145]], cliPdf.map(it => { const g = reg(o, it.codigo); return [it.codigo, it.item, rot(g.status), fmt(g.prev), concluidoEm(g), [g.parte ? "Resolve: " + g.parte : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
   titulo("Checklist do campo (técnico)");
   const cats = [...new Set(camposDoCampo().map(i => i.categoria))];
   for (const c of cats) { quebra(14); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...NAVY); doc.text(c, M, y); y += 4.5; doc.setTextColor(...TXT);
-    tabela([["Cód.", 15], ["Item", 92], ["Resp.", 13], ["Observação", W - 2 * M - 120]], camposDoCampo().filter(i => i.categoria === c).map(it => { const g = reg(o, it.codigo);
-      return [it.codigo, it.item, rot(g.status), [g.parte ? "Resolve: " + g.parte : "", g.prev && g.status !== "Concluído" ? "Prazo " + fmt(g.prev) : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
+    // item que teve pendência (Não): prazo e data em que foi concluído (ou "em aberto")
+    tabela([["Cód.", 15], ["Item", 80], ["Resp.", 13], ["Prazo", 17], ["Concluído em", 20], ["Observação", W - 2 * M - 145]], camposDoCampo().filter(i => i.categoria === c).map(it => { const g = reg(o, it.codigo);
+      const teveP = g.status === "Pendente" || g.status === "Em andamento" || !!g.parte;
+      return [it.codigo, it.item, rot(g.status), teveP ? fmt(g.prev) : "", teveP ? (g.status === "Concluído" && g.concl ? fmt(g.concl) : g.status === "Não aplicável" ? "" : "em aberto") : "",
+        [g.parte ? "Resolve: " + g.parte : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
   const lsPdf = (o.listas || []).filter(l => l.enviadaEm);
   if (lsPdf.length) { titulo("Listas de materiais (conferência do campo)");
     tabela([["Lista", 70], ["Revisão", 16], ["Itens", 14], ["Conferida", 34], ["Faltando", W - 2 * M - 134]], lsPdf.map(l => { const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), c = l.conferencia || {}, an = l.analise || {};
@@ -614,19 +618,19 @@ async function pdfLiberacao(o, opc) {
         if (col === 2) { col = 0; y += altLinha; altLinha = 0; }
       } catch (e) { } }
     if (col) y += altLinha; }
-  // assinaturas: responsável do cliente (no celular do técnico) e supervisor que encerrou
+  // assinaturas: técnico (no celular, opcional) e supervisor que encerrou
   let assin = null;
   if (o.assinatura && D.fonte === "central") { try { if (!cacheFoto[o.assinatura]) cacheFoto[o.assinatura] = api({ acao: "supFoto", id: o.assinatura }).then(r => "data:image/png;base64," + r.b64); assin = await cacheFoto[o.assinatura]; } catch (e) { } }
-  if (aprovado || assin || o.clienteNome) { quebra(36); y += 6;
+  if (aprovado || assin) { quebra(36); y += 6;
     if (assin) { try { doc.addImage(assin, "PNG", M + 5, y, 60, 18); } catch (e) { } }
     y += 20; doc.setDrawColor(...CINZA); doc.setFontSize(8);
-    if (assin || o.clienteNome) { doc.line(M, y, M + 80, y); doc.text((o.clienteNome || "Responsável do cliente") + " · cliente", M, y + 4); doc.text("Na conclusão da verificação, " + dataHora(o.enviadoCampo), M, y + 8); }
+    if (assin) { doc.line(M, y, M + 80, y); doc.text((o.enviadoPor || o.tecnico || "Técnico") + " · técnico de campo", M, y + 4); doc.text("Verificação concluída em " + dataHora(o.enviadoCampo), M, y + 8); }
     if (aprovado) { doc.line(W - M - 80, y, W - M, y); doc.text((o.analisePor || "Supervisor") + " · ECTAS Saneamento", W - M - 80, y + 4); doc.text("Encerrado em " + dataHora(o.analiseEm), W - M - 80, y + 8); }
     y += 12; }
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7); doc.setTextColor(...CINZA);
     doc.text("Gerado em " + new Date().toLocaleString("pt-BR") + ((D.eu && D.eu.nome) ? " por " + D.eu.nome : "") + " · ECTAS Saneamento", M, 292); doc.text(i + "/" + n, W - M, 292, { align: "right" }); }
-  doc.save(`${aprovado ? "Termo de liberacao" : "Checklist"} ${o.id} ${hoje()}.pdf`);
+  doc.save(`${aprovado ? "Checklist completo" : "Checklist"} ${o.id} ${hoje()}.pdf`);
   if (opc.salvar) return doc.output("datauristring").split(",")[1]; }
 
 /* ---------- itens do checklist (carregados da planilha) ---------- */
@@ -1079,7 +1083,7 @@ function telaAcesso() {
   // e-mails
   const m3 = h("span", { class: "meta" });
   kids.push(h("b", { text: "E-mails" }), card(
-    h("p", { class: "meta", style: "margin:0", text: "A central só manda e-mail para endereços cadastrados aqui ou nas contas dos supervisores. Avisos: verificação concluída, material faltando, resumo diário às 7h e o termo de liberação. Compras: recebe o PDF de reposição de materiais." }),
+    h("p", { class: "meta", style: "margin:0", text: "A central só manda e-mail para endereços cadastrados aqui ou nas contas dos supervisores. Avisos: verificação concluída, material faltando, resumo diário às 7h e o PDF do checklist completo. Compras: recebe o PDF de reposição de materiais." }),
     h("label", { class: "f" }, "E-mails para os avisos (separados por vírgula)", h("input", { id: "c-emails", value: cfg.avisoEmails || "" })),
     h("label", { class: "f" }, "E-mails de compras (separados por vírgula)", h("input", { id: "c-compras", value: cfg.comprasEmails || "" })),
     h("div", { class: "row" },
@@ -1184,13 +1188,15 @@ function telaMateriais() {
   const prazoIn = h("input", { type: "date", value: UI.mprazo || somaDiasSup(7), style: "padding:5px 8px;border-radius:8px;border:none;color:#14232F;background:#fff", onchange: e => { UI.mprazo = e.target.value; } });
   const acao = async (decisao, extra) => { if (!sel.length) return; toast("Salvando…");
     try { await api({ acao: "supDecidirMateriais", itens: sel.map(f => ({ uid: f.l.uid, n: f.i.n })), decisao, ...(extra || {}) }); UI.msel.clear(); toast("Feito: " + sel.length + " item(ns)"); await carregarCentral(); } catch (e) { toast(e.message); } };
-  const barra = h("div", { class: "barra-sel" + (sel.length ? "" : " vazia") },
+  const obsIn = h("input", { placeholder: "aparece no item, no celular do técnico (opcional)", style: "flex:1;min-width:200px;padding:7px 10px;border-radius:8px;border:none;font:inherit;font-size:13px;color:#14232F" });
+  const barra = h("div", { class: "barra-sel" + (sel.length ? "" : " vazia"), style: "flex-wrap:wrap" },
     h("b", { text: sel.length ? `${sel.length} item(ns) marcado(s)` : "Marque os itens para resolver de uma vez" }), h("span", { class: "grow" }),
     sel.length ? h("span", { class: "row", style: "gap:6px" }, h("span", { style: "font-size:12px", text: "Prazo" }), prazoIn,
-      h("button", { class: "bs-1", onclick: () => acao("reposicao", { prev: prazoIn.value }) }, "Pedir reposição"),
-      h("button", { onclick: () => acao("enviado", { envio: hoje() }) }, "Marcar como enviado"),
-      h("button", { onclick: () => acao("aceito") }, "Aceitar sem reposição"),
-      h("button", { onclick: () => acao("") }, "Voltar para novo")) : null);
+      h("button", { class: "bs-1", onclick: () => acao("reposicao", { prev: prazoIn.value, obs: obsIn.value.trim() }) }, "Pedir reposição"),
+      h("button", { onclick: () => acao("enviado", { envio: hoje(), obs: obsIn.value.trim() }) }, "Marcar como enviado"),
+      h("button", { onclick: () => acao("aceito", { obs: obsIn.value.trim() }) }, "Aceitar sem reposição"),
+      h("button", { onclick: () => acao("") }, "Voltar para novo")) : null,
+    sel.length ? h("div", { style: "flex-basis:100%;display:flex;gap:8px;align-items:center" }, h("span", { style: "font-size:12px", text: "Observação para o técnico" }), obsIn) : null);
   const porObra = {}; lista.forEach(f => { (porObra[f.o.id] = porObra[f.o.id] || { o: f.o, itens: [] }).itens.push(f); });
   const cards = Object.values(porObra).map(g => {
     const novos = g.itens.filter(f => f.sit === "novo").length, todosSel = g.itens.every(f => UI.msel.has(chaveF(f)));
@@ -1206,7 +1212,7 @@ function telaMateriais() {
           h("td", { style: "width:28px" }, h("input", { type: "checkbox", checked: UI.msel.has(k) || null, onchange: e => { e.target.checked ? UI.msel.add(k) : UI.msel.delete(k); render(); } })),
           h("td", {}, h("b", { text: f.i.desc }), h("div", { class: "meta", text: `${nomeListaSup(f.l)} · item ${f.i.n} · cód. ${f.i.cod || "—"}` + (f.i.fab ? " · " + f.i.fab : "") })),
           h("td", { style: "white-space:nowrap" }, h("b", { style: "color:var(--bad)", text: f.sit === "recebido" ? "—" : `${fmtN(f.falta)} ${f.i.un || ""}` }), h("div", { class: "meta", text: motivoF(f) })),
-          h("td", {}, h("span", { class: "pill " + SIT[f.sit][1], text: descSit(f) }))); }))));
+          h("td", {}, h("span", { class: "pill " + SIT[f.sit][1], text: descSit(f) }), f.d && f.d.obs ? h("div", { class: "meta", style: "max-width:220px", text: "Obs.: " + f.d.obs }) : null)); }))));
   });
   return h("div", { style: "display:flex;flex-direction:column;gap:12px" },
     h("div", { class: "row", style: "flex-wrap:wrap;gap:8px" }, filtros, h("span", { class: "grow" }),

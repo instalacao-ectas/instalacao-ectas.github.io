@@ -265,3 +265,15 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .conc-resumo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .conc-resumo div{background:var(--surface2,#F2F6F9);border-radius:10px;padding:10px;text-align:center}
 .conc-resumo b{display:block;font-size:20px}
+
+/* menu Verificar lista de material (app do técnico) */
+.lista-menu{display:flex;flex-direction:column;gap:8px;width:100%;border:1px solid var(--line);cursor:pointer;font:inherit;color:inherit;text-align:left}
+.lista-menu:active{transform:scale(.99)}
+.lista-seta{font-size:26px;color:var(--muted);line-height:1;margin-left:4px}
+
+/* decisão do supervisor no item (lista travada) */
+.mat-dec{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:8px 10px;border-radius:8px;font-size:13px;background:#DCEAF5;color:#002B49}
+.mat-dec.aceito{background:var(--ok-bg,#DDF3E6);color:#1E7B4A}
+.mat-dec.enviado{background:#E6F4F1;color:#0B5E52}
+.mat-dec.espera{background:#FFF0C7;color:#8A5A00}
+.chip-num{display:inline-block;margin-left:6px;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--bad,#B3261E);color:#fff;font-size:12px;font-weight:800;line-height:18px;text-align:center}
