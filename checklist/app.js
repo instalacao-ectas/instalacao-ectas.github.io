@@ -309,8 +309,8 @@ const marcadoRev = r => r.rev === "corrigir" || r.rev === "corrigido";
 const emCorrecao = o => !enviado(o) && o.analise === "Devolvido" && itensCampo(o).some(it => marcadoRev(reg(o, it.codigo)));
 const travado = (o, it) => enviado(o) || (emCorrecao(o) && !marcadoRev(reg(o, it.codigo)));
 function etapaEnvio(o) {
-  if (o.analise === "Aprovado" && enviado(o)) return { t: "Validado pelo supervisor", c: "p-ok" };
-  if (enviado(o)) return { t: "Enviado · em análise", c: "p-mob" };
+  if (o.analise === "Aprovado" && enviado(o)) return { t: o.ressalva ? "Encerrado com ressalva" : "Encerrado · liberado", c: o.ressalva ? "p-warn" : "p-ok" };
+  if (enviado(o)) return { t: "Concluída · em análise", c: "p-mob" };
   if (o.analise === "Devolvido") return { t: "Devolvido para correção", c: "p-bad" };
   return null; }
 /* Lista de checagem: Sim = "Concluído", Não = "Pendente", N/A = "Não aplicável" (status da planilha), sem resposta = vazio */
@@ -358,8 +358,8 @@ function telaVerificacao(o) {
   const its = itensCampo(o), cats = [...new Set(its.map(i => i.categoria))], r = resumoCampo(o), est = etapaEnvio(o), corr = emCorrecao(o);
   const out = [];
   if (enviado(o)) out.push(h("div", { class: "notice " + (o.analise === "Aprovado" ? "ok" : ""), text: o.analise === "Aprovado"
-    ? `Verificação validada pelo supervisor em ${dataHora(o.analiseEm)}.` + (o.analiseObs ? " Comentário: " + o.analiseObs : "")
-    : `Verificação enviada ao supervisor em ${dataHora(o.enviadoCampo)}. Aguardando a análise.` }));
+    ? `Checklist encerrado pelo supervisor em ${dataHora(o.analiseEm)}: obra liberada para mobilização.` + (o.ressalva ? " Ressalva: " + o.ressalva : "") + (o.analiseObs ? " Comentário: " + o.analiseObs : "")
+    : `Verificação concluída em ${dataHora(o.enviadoCampo)}. Aguardando o supervisor encerrar.` }));
   else if (o.analise === "Devolvido") out.push(h("div", { class: "notice erro", text: "Devolvida para correção" + (o.analiseObs ? ": " + o.analiseObs : ".") + " Só os itens marcados podem ser alterados." }));
   out.push(h("section", { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
     h("div", { class: "row" }, h("div", { class: "meta grow", text: [o.cliente, o.cidade].filter(Boolean).join(" · ") || "Verificação final da instalação" }), est ? h("span", { class: "pill " + est.c, text: est.t }) : null),
@@ -393,12 +393,39 @@ function rodapeEnvio(o, its, r, corr) {
   if (enviado(o)) return [];
   const vazios = its.filter(i => !resposta(reg(o, i.codigo))), incompletos = its.filter(i => faltaNoNao(reg(o, i.codigo)).length);
   const aCorrigir = corr ? its.filter(i => reg(o, i.codigo).rev === "corrigir") : [];
-  const bloqueio = aCorrigir.length ? `Corrija ${aCorrigir.length} item(ns) devolvido(s) pelo supervisor.` : vazios.length ? `Faltam ${vazios.length} ${vazios.length === 1 ? "item" : "itens"} para enviar.`
-    : incompletos.length ? `Complete o problema de ${incompletos.length} item(ns): quem resolve, prazo e foto.` : "";
-  const bt = h("button", { class: "btn", style: "min-height:52px", disabled: bloqueio || UI.enviando ? true : null }, UI.enviando ? "Enviando…" : bloqueio || "Enviar verificação ao supervisor");
-  bt.onclick = () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para confirmar o envio"; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Enviar verificação ao supervisor"; } }, 4000); return; }
-    enviarChecklist(o); };
-  return [bt]; }
+  const semConf = listasSemConferir(o);
+  const bloqueio = aCorrigir.length ? `Corrija ${aCorrigir.length} item(ns) devolvido(s) pelo supervisor.` : vazios.length ? `Faltam ${vazios.length} ${vazios.length === 1 ? "item" : "itens"} para concluir.`
+    : incompletos.length ? `Complete o problema de ${incompletos.length} item(ns): quem resolve, prazo e foto.`
+    : semConf.length ? `Confira as listas de material: ${semConf.reduce((a, x) => a + x.n, 0)} item(ns) sem conferir.` : "";
+  const bt = h("button", { class: "btn wa", style: "min-height:52px", disabled: bloqueio || UI.enviando ? true : null }, UI.enviando ? "Concluindo…" : bloqueio || "Concluir verificação");
+  bt.onclick = () => folhaConcluir(o, its, r);
+  const out = [bt];
+  if (semConf.length && !aCorrigir.length && !vazios.length && !incompletos.length) out.push(h("button", { class: "btn sec", onclick: () => { UI.abaObra = "mat"; try { sessionStorage.setItem("ckt-aba-" + o.id, "mat"); } catch (e) { } render(); scrollTo(0, 0); } }, "Ir para a conferência de material"));
+  return out; }
+// listas enviadas ao campo com itens ainda sem conferir (no celular ou na central)
+function listasSemConferir(o) { return (o.listas || []).filter(l => l.enviadaEm).map(l => ({ l, n: faltandoDe(l).filter(x => x.semConferir).length })).filter(x => x.n); }
+// etapa 1 da conclusão: resumo, responsável do cliente e assinatura (opcional), confirmação
+function folhaConcluir(o, its, r) {
+  const ls = (o.listas || []).filter(l => l.enviadaEm), falt = ls.flatMap(l => faltandoDe(l).map(x => ({ ...x, l })));
+  const nome = h("input", { class: "busca", placeholder: "Nome do responsável do cliente (opcional)", value: o.clienteNome || "" });
+  const cv = h("canvas", { class: "assin-box", width: 600, height: 200 }); let riscou = false;
+  const ctx = cv.getContext("2d"); ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.strokeStyle = "#14232F";
+  const pos = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
+  let des = false;
+  cv.addEventListener("pointerdown", e => { des = true; riscou = true; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y); });
+  cv.addEventListener("pointermove", e => { if (!des) return; const [x, y] = pos(e); ctx.lineTo(x, y); ctx.stroke(); });
+  cv.addEventListener("pointerup", () => { des = false; });
+  const fundo = h("div", { class: "mat-folha-fundo", onclick: e => { if (e.target === fundo) fundo.remove(); } },
+    h("div", { class: "mat-folha", style: "overflow:auto" },
+      h("b", { style: "font-size:17px", text: "Concluir verificação" }),
+      h("div", { class: "conc-resumo" }, h("div", {}, h("b", { style: "color:var(--ok)", text: r.sim }), "Sim"), h("div", {}, h("b", { style: r.nao ? "color:var(--bad)" : "", text: r.nao }), "Com problema"), h("div", {}, h("b", { text: r.na }), "N/A")),
+      ls.length ? h("span", { class: "meta", text: falt.length ? `Material: ${falt.length} item(ns) faltando vão para o supervisor resolver (${falt.filter(x => x.zero).length} não vieram, ${falt.filter(x => x.parcial).length} parciais).` : "Material: todas as listas chegaram completas." }) : null,
+      h("span", { class: "meta", text: "Depois de concluída, a verificação fica só para leitura. Material que chegar depois ainda pode ser marcado na aba de materiais." }),
+      h("b", { style: "font-size:14px;margin-top:4px", text: "Responsável do cliente na obra (opcional)" }), nome,
+      h("div", { class: "row" }, h("span", { class: "meta grow", text: "Assinatura com o dedo (opcional)" }), h("button", { class: "more", onclick: () => { ctx.clearRect(0, 0, cv.width, cv.height); riscou = false; } }, "Limpar")), cv,
+      h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn sec", style: "flex:0 0 auto", onclick: () => fundo.remove() }, "Voltar"),
+        h("button", { class: "btn wa", style: "flex:1", onclick: () => { const ass = riscou ? cv.toDataURL("image/png").split(",")[1] : ""; fundo.remove(); enviarChecklist(o, { clienteNome: nome.value.trim(), assinatura: ass }); } }, "Confirmar conclusão"))));
+  document.body.append(fundo); }
 
 function linhaItem(o, it, num) {
   const key = o.id + "|" + it.codigo, r = reg(o, it.codigo), v = resposta(r), so = travado(o, it);
@@ -560,7 +587,7 @@ async function abrirPdfLista(l) {
     const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" })); window.open(url, "_blank"); }
   catch (e) { toast(e.message || "Não consegui abrir o PDF."); } }
 
-async function enviarChecklist(o) {
+async function enviarChecklist(o, extra) {
   if (UI.enviando) return;
   if (!CENTRAL.url) {   // sem central: marca como enviado no celular e gera o Excel da obra para o supervisor importar
     LK[o.id] = { ...(LK[o.id] || {}), enviadoCampo: new Date().toISOString(), enviadoPor: C.autor || "", analise: "" }; salvarLK();
@@ -570,9 +597,10 @@ async function enviarChecklist(o) {
   try {
     await sincronizar();   // primeiro manda as respostas que ainda estão no celular
     if (Object.values(P.itens).some(p => p.obra === o.id)) throw new Error("Ainda há respostas ou fotos no celular que não chegaram à central. Tente de novo.");
-    await api({ acao: "enviarChecklist", obra: o.id });
+    if ((o.listas || []).some(l => P.mat && P.mat[l.uid] && Object.keys(P.mat[l.uid]).length)) throw new Error("Ainda há conferência de material no celular que não chegou à central. Tente de novo.");
+    await api({ acao: "enviarChecklist", obra: o.id, ...(extra || {}) });
     UI.enviando = false; await sincronizar();
-    toast("Checklist enviado ao supervisor");
+    toast("Verificação concluída. O supervisor foi avisado.");
   } catch (e) { toast(e.codigo ? "Senha incorreta. Entre de novo." : (e.message && e.message !== "Failed to fetch" ? e.message : "Sem conexão com a central. Tente de novo.")); }
   finally { UI.enviando = false; render(); } }
 

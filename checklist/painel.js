@@ -8,7 +8,7 @@ const ler = (k, p) => { try { const v = JSON.parse(localStorage.getItem(k)); ret
 const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 let D = ler("supt-dados", { obras: {}, itens: [], fonte: "", em: null });   // dados em uso
 const ssGet = k => { try { return sessionStorage.getItem(k) || ""; } catch (e) { return ""; } }, ssSet = (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { } };
-let SENHA = ssGet("sup-senha"), USUARIO = "", NOME = ler("supt-nome", "");   // senha do Painel do Diário: a mesma sessão dos outros painéis   // entrada só com a senha
+let TOKEN = ssGet("supt-token"), NOME = ler("supt-nome", "");   // sessão do supervisor (usuário e senha próprios, criados pelo gerente)
 let FILA = ler("supt-fila", []), enviandoFila = false, timerFila = null;   // fila de gravação (ver o fim do arquivo)
 const UI = { rascunhos: ler("supt-rasc", {}), aba: "obras", filtro: "ativas", busca: "", ano: new Date().getFullYear(), obra: null, form: null, link: null, carregando: false, erro: "" };
 const SITUACOES = ["Em pré-instalação", "Mobilizada", "Instalação concluída", "Suspensa", "Cancelada"];
@@ -45,8 +45,9 @@ const encerrada = o => ["Instalação concluída", "Cancelada"].includes(o.situa
 
 /* ---------- fontes de dados ---------- */
 async function api(corpo) {
-  const r = await fetch(CENTRAL.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...corpo, senha: SENHA, nome: NOME }) });
-  const j = await r.json(); if (!j.ok) { const e = new Error(j.erro === "senha" ? "Senha do Painel do Diário incorreta." : (j.erro || "erro")); e.senha = j.erro === "senha"; throw e; } return j; }
+  const r = await fetch(CENTRAL.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...corpo, token: TOKEN }) });
+  const j = await r.json(); if (!j.ok) { const e = new Error(j.erro === "sessao" ? "Sua sessão terminou. Entre de novo." : (j.erro || "erro")); e.senha = j.erro === "sessao"; throw e; } return j; }
+function encerrarSessao(msg) { TOKEN = ""; ssSet("supt-token", ""); UI.erro = msg || ""; UI.carregando = false; render(); }
 async function subirLocais() {
   if (D.fonte === "central" || D.migrado) return;
   const tecs = D.tecnicos || [], obs = Object.values(D.obras || {});
@@ -60,12 +61,13 @@ async function subirLocais() {
   toast(`${obs.length} obra(s) e ${tecs.length} técnico(s) enviados para a central.`); }
 async function carregarCentral() {
   UI.carregando = true; UI.erro = ""; render();
-  try { await subirLocais(); } catch (e) { if (e.senha) { SENHA = ""; ssSet("sup-senha", ""); UI.erro = "Senha do Painel do Diário incorreta."; UI.carregando = false; render(); return; } }
+  try { await subirLocais(); } catch (e) { if (e.senha) return encerrarSessao(e.message); }
   try { const r = await api({ acao: "supCarregar" }); const ob = {}; for (const o of r.obras || []) ob[o.id] = o;
     for (const m of FILA) { const x = ob[m.obra]; if (x) x.checklist = { ...(x.checklist || {}), [m.cod]: m.dados }; }   // o que ainda não chegou à central continua valendo
-    D = { obras: ob, itens: r.itens || [], tecnicos: r.tecnicos || [], fonte: "central", em: new Date().toISOString(), planilha: r.planilha || "", eu: r.eu || null, supervisores: [], config: r.config || {},
-      usuarios: r.usuarios || [], obrasDiario: r.obrasDiario || [], agendaOk: !!r.agendaOk }; gravar("supt-dados", D);
-  } catch (e) { if (e.senha) { SENHA = ""; ssSet("sup-senha", ""); UI.erro = "Senha do Painel do Diário incorreta."; } else if (e.message && e.message !== "erro" && !/fetch/i.test(e.message)) UI.erro = e.message; else UI.erro = "Não foi possível falar com a central. Mostrando os últimos dados carregados."; }
+    D = { obras: ob, itens: r.itens || [], tecnicos: r.tecnicos || [], fonte: "central", em: new Date().toISOString(), planilha: r.planilha || "", eu: r.eu || null, config: r.config || {},
+      usuarios: r.usuarios || [], obrasDiario: r.obrasDiario || [], agendaOk: !!r.agendaOk, supervisores: r.supervisores || [], diario: r.diario || {} }; gravar("supt-dados", D);
+    if (D.eu && D.eu.nome) { NOME = D.eu.nome; gravar("supt-nome", NOME); }
+  } catch (e) { if (e.senha) return encerrarSessao(e.message); else if (e.message && e.message !== "erro" && !/fetch/i.test(e.message)) UI.erro = e.message; else UI.erro = "Não foi possível falar com a central. Mostrando os últimos dados carregados."; }
   UI.carregando = false; render(); }
 
 const dIso = v => { if (v instanceof Date && !isNaN(v)) return v.getFullYear() + "-" + String(v.getMonth() + 1).padStart(2, "0") + "-" + String(v.getDate()).padStart(2, "0");
@@ -105,21 +107,21 @@ function topo() {
     : D.fonte === "arquivos" ? "Dados salvos neste navegador" : "Checklist de Pré-Instalação";
   pintarFila();
   const ac = [];
-  if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: carregarCentral }, UI.carregando ? "Atualizando…" : "Atualizar"));
-  if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: async () => { if (FILA.length) { toast("Salvando antes de sair…"); await enviarFila(); if (FILA.length) { toast("Sem conexão: as alterações ficam guardadas neste navegador e são enviadas quando você entrar de novo."); } } SENHA = ""; ssSet("sup-senha", ""); NOME = ""; gravar("supt-nome", ""); D = { obras: {}, itens: [], fonte: "" }; gravar("supt-dados", D); UI.obra = null; UI.form = null; render(); } }, "Sair"));
+  if (CENTRAL.url && TOKEN) ac.push(h("button", { class: "acao", onclick: carregarCentral }, UI.carregando ? "Atualizando…" : "Atualizar"));
+  if (CENTRAL.url && TOKEN) ac.push(h("button", { class: "acao", onclick: async () => { if (FILA.length) { toast("Salvando antes de sair…"); await enviarFila(); if (FILA.length) { toast("Sem conexão: as alterações ficam guardadas neste navegador e são enviadas quando você entrar de novo."); } } try { await api({ acao: "supSair" }); } catch (e) { } TOKEN = ""; ssSet("supt-token", ""); NOME = ""; gravar("supt-nome", ""); D = { obras: {}, itens: [], fonte: "" }; gravar("supt-dados", D); UI.obra = null; UI.form = null; render(); } }, "Sair"));
   $("#acoes").replaceChildren(...ac); }
 
 function render() {
   topo();
   const m = $("#main");
-  if (CENTRAL.url && (!SENHA || !NOME)) return telaSenha(m);
+  if (CENTRAL.url && !TOKEN) return telaSenha(m);
   const kids = [];
   if (UI.erro) kids.push(h("div", { class: "notice warn", text: UI.erro }));
   if (!CENTRAL.url) kids.push(blocoImportar());
   if (UI.form) { m.replaceChildren(...kids, telaForm(UI.form === "nova" ? null : D.obras[UI.form])); return; }
   if (UI.obra && D.obras[UI.obra]) { m.replaceChildren(...kids, telaObra(D.obras[UI.obra])); return; }
   const fx = faixaFaltas(); if (fx) kids.push(fx);
-  if (!CENTRAL.url || SENHA) kids.push(h("div", { class: "barra-nova" }, h("button", { class: "btn-nova", onclick: () => { UI.form = "nova"; UI.obra = null; render(); scrollTo(0, 0); } }, h("span", { class: "mais", text: "+" }), "Nova obra")));
+  if (!CENTRAL.url || TOKEN) kids.push(h("div", { class: "barra-nova" }, h("button", { class: "btn-nova", onclick: () => { UI.form = "nova"; UI.obra = null; render(); scrollTo(0, 0); } }, h("span", { class: "mais", text: "+" }), "Nova obra")));
   kids.push(kpis());
   const nNovos = faltas().filter(f => f.sit === "novo").length;
   kids.push(h("div", { class: "tabs", role: "tablist" }, [["obras", "Obras"], ["materiais", "Materiais" + (nNovos ? " " + nNovos : "")], ["pend", "Pendências" + (pendencias().length ? " " + pendencias().length : "")], ["mes", "Mês a mês"], ["tec", "Técnicos"], ["itens", "Itens"], ...(CENTRAL.url ? [["acesso", "Acesso"]] : [])].map(([k, t]) =>
@@ -129,14 +131,36 @@ function render() {
 
 function telaSenha(m) {
   const msg = h("p", { class: "meta", text: UI.erro });
-  m.replaceChildren(h("form", { class: "card ent", onsubmit: async e => { e.preventDefault(); SENHA = $("#s-senha").value; NOME = $("#s-nome").value.trim(); msg.textContent = "Conferindo…";
-      if (!NOME) { msg.textContent = "Digite o seu nome."; return; }
-      try { await api({ acao: "supPing" }); ssSet("sup-senha", SENHA); gravar("supt-nome", NOME); UI.erro = ""; carregarCentral(); }
-      catch (err) { SENHA = ""; msg.textContent = err.senha ? "Senha do Painel do Diário incorreta." : (err.message && !/fetch/i.test(err.message) ? err.message : "Sem conexão com a central."); } } },
-    h("h2", { text: "Acesso do supervisor" }), h("p", { class: "meta", text: "Use a mesma senha do Painel do Diário de Obra. O seu nome fica registrado em quem autorizou, analisou e enviou listas." }),
-    h("label", { class: "f" }, "Seu nome", h("input", { id: "s-nome", required: true, autocomplete: "name", value: NOME })),
-    h("label", { class: "f", style: SENHA ? "display:none" : "" }, "Senha do Painel do Diário", h("input", { id: "s-senha", type: "password", required: !SENHA || null, autocomplete: "current-password", value: SENHA })),
-    h("button", { class: "btn", type: "submit" }, "Entrar"), msg)); }
+  if (UI.primeiro === undefined) { UI.primeiro = null; fetch(CENTRAL.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ acao: "supEstado" }) })
+    .then(r => r.json()).then(j => { UI.primeiro = !!j.primeiroAcesso; if (!TOKEN) render(); }).catch(() => { UI.primeiro = false; }); }
+  const entrar = j => { TOKEN = j.token; ssSet("supt-token", TOKEN); NOME = j.nome; gravar("supt-nome", NOME); UI.erro = ""; UI.primeiro = false; UI.aba = "obras"; carregarCentral(); };
+  const post = corpo => fetch(CENTRAL.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(corpo) }).then(r => r.json());
+  if (UI.primeiro) {
+    return m.replaceChildren(h("form", { class: "card ent", onsubmit: async e => { e.preventDefault();
+        const v = id => $(id).value.trim();
+        if ($("#p-senha").value.length < 8) { msg.textContent = "A sua senha precisa ter pelo menos 8 caracteres."; return; }
+        if ($("#p-senha").value !== $("#p-senha2").value) { msg.textContent = "As duas senhas não são iguais."; return; }
+        msg.textContent = "Conferindo…";
+        try { const j = await post({ acao: "supPrimeiroAcesso", senhaDiario: $("#p-diario").value, nome: v("#p-nome"), login: v("#p-login").toLowerCase(), email: v("#p-email"), senha: $("#p-senha").value });
+          if (!j.ok) { msg.textContent = j.erro; return; } toast("Conta de gerente criada"); entrar(j); }
+        catch (err) { msg.textContent = "Sem conexão com a central."; } } },
+      h("h2", { text: "Primeiro acesso: criar o gerente" }),
+      h("p", { class: "meta", text: "Ainda não há gerente cadastrado. Confirme com a senha do Painel do Diário e crie o seu usuário. Depois disso, cada supervisor entra com o usuário e a senha que você gerar em Acesso." }),
+      h("label", { class: "f" }, "Senha do Painel do Diário", h("input", { id: "p-diario", type: "password", required: true, autocomplete: "off" })),
+      h("label", { class: "f" }, "Seu nome", h("input", { id: "p-nome", required: true, autocomplete: "name" })),
+      h("label", { class: "f" }, "Usuário (sem espaço, ex.: gabriel.monteiro)", h("input", { id: "p-login", required: true, autocomplete: "username", pattern: "[a-zA-Z0-9._-]{3,30}" })),
+      h("label", { class: "f" }, "E-mail (recebe os avisos e o termo de liberação)", h("input", { id: "p-email", type: "email", autocomplete: "email" })),
+      h("label", { class: "f" }, "Sua senha (mínimo 8)", h("input", { id: "p-senha", type: "password", required: true, minlength: "8", autocomplete: "new-password" })),
+      h("label", { class: "f" }, "Repita a senha", h("input", { id: "p-senha2", type: "password", required: true, autocomplete: "new-password" })),
+      h("button", { class: "btn", type: "submit" }, "Criar e entrar"), msg)); }
+  m.replaceChildren(h("form", { class: "card ent", onsubmit: async e => { e.preventDefault(); msg.textContent = "Conferindo…";
+      try { const j = await post({ acao: "supLogin", login: $("#s-login").value.trim().toLowerCase(), senha: $("#s-senha").value });
+        if (!j.ok) { msg.textContent = j.erro; $("#s-senha").value = ""; return; } entrar(j); }
+      catch (err) { msg.textContent = "Sem conexão com a central."; } } },
+    h("h2", { text: "Acesso do supervisor" }), h("p", { class: "meta", text: "Entre com o usuário e a senha que o gerente gerou para você. Esqueceu a senha? Peça ao gerente uma nova." }),
+    h("label", { class: "f" }, "Usuário", h("input", { id: "s-login", required: true, autocomplete: "username", autocapitalize: "none", value: ler("supt-login", "") })),
+    h("label", { class: "f" }, "Senha", h("input", { id: "s-senha", type: "password", required: true, autocomplete: "current-password" })),
+    h("button", { class: "btn", type: "submit", onclick: () => gravar("supt-login", ($("#s-login").value || "").trim().toLowerCase()) }, "Entrar"), msg)); }
 
 function blocoImportar() {
   const inp = h("input", { type: "file", id: "imp", accept: ".xlsx", multiple: true, hidden: true, onchange: e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) importar(f); } });
@@ -286,7 +310,7 @@ async function salvarObra(d, aviso) {
   UI.erro = "";
   if (CENTRAL.url) {
     try { await api({ acao: "supSalvarObra", obra: d }); toast(aviso); await carregarCentral(); return true; }
-    catch (e) { UI.erro = e.senha ? "Senha do supervisor incorreta." : "Sem conexão com a central. A obra não foi salva."; render(); return false; } }
+    catch (e) { UI.erro = e.senha ? e.message : e.message && e.message !== "erro" && !/fetch/i.test(e.message) ? e.message : "Sem conexão com a central. A obra não foi salva."; render(); return false; } }
   const atual = D.obras[d.id] || { id: d.id, checklist: {} };
   D.obras[d.id] = { ...atual, ...d, checklist: atual.checklist || {} };
   if (!D.fonte) D.fonte = "arquivos";
@@ -370,18 +394,19 @@ function campoResumo(o) { const its = itensAtivos().filter(ehDoCampo); let sim =
   const total = its.length - na; return { sim, nao, na, total, vazio: total - sim - nao }; }
 function statusCampo(o) {
   if (!planejamento(o).liberada) return { k: "bloq", t: "Aguardando autorização", c: "p-na" };
-  if (o.enviadoCampo && o.analise === "Aprovado") return { k: "aprov", t: "Validado", c: "p-ok" };
-  if (o.enviadoCampo) return { k: "analisar", t: "Preenchido · analisar", c: "p-mob" };
+  if (o.enviadoCampo && o.analise === "Aprovado") return { k: "aprov", t: o.ressalva ? "Encerrado com ressalva" : "Encerrado · liberado", c: o.ressalva ? "p-warn" : "p-ok" };
+  if (o.enviadoCampo) return { k: "analisar", t: "Concluído pelo técnico · analisar", c: "p-mob" };
   const q = campoResumo(o);
   if (o.analise === "Devolvido") return { k: "devol", t: `Devolvido ao técnico · ${q.sim + q.nao}/${q.total}`, c: "p-bad" };
   return { k: "preench", t: `Em preenchimento ${q.sim + q.nao}/${q.total}`, c: "p-warn" }; }
 const dataHora = t => t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 const camposDoCampo = () => itensAtivos().filter(ehDoCampo);
 const marcadosCorrigir = o => camposDoCampo().filter(i => reg(o, i.codigo).rev === "corrigir");
-async function analisar(o, decisao, obs) {
-  const d = { id: o.id, analise: decisao, analiseEm: decisao ? new Date().toISOString() : "", analiseObs: obs || "" };
+async function analisar(o, decisao, obs, ressalva) {
+  const d = { id: o.id, analise: decisao, analiseEm: decisao ? new Date().toISOString() : "", analiseObs: obs || "", ressalva: decisao === "Aprovado" ? (ressalva || "") : "" };
+  if (!decisao) d.termo = "";
   if (decisao === "Devolvido") d.enviadoCampo = "";   // volta a ficar editável no app do técnico
-  const ok = await salvarObra(d, decisao === "Aprovado" ? "Checklist validado: obra liberada para mobilização" : decisao === "Devolvido" ? "Checklist devolvido automaticamente ao técnico com os itens para corrigir" : "Validação desfeita: o checklist voltou para análise");
+  const ok = await salvarObra(d, decisao === "Aprovado" ? "Checklist encerrado: obra liberada para mobilização" : decisao === "Devolvido" ? "Checklist devolvido automaticamente ao técnico com os itens para corrigir" : "Checklist reaberto: voltou para análise");
   if (ok && decisao === "Devolvido" && !CENTRAL.url) { UI.link = o.id; render(); }
 }
 function revControle(o, it) {   // Aceitar / Corrigir um item durante a análise
@@ -406,7 +431,7 @@ function blocoAnalise(o) {
       + `${o.tecnico || "O técnico"} está preenchendo. Quando ele tocar em “Enviar” no app, o checklist aparece aqui como preenchido para você analisar.` }));
     if (st.k === "devol" && marcados.length) kids.push(h("p", { class: "meta", style: "margin:0", text: "Itens devolvidos para corrigir: " + marcados.map(i => i.codigo).join(", ") })); }
   else {
-    kids.push(h("p", { class: "meta", style: "margin:0", text: `Enviado por ${o.enviadoPor || o.tecnico || "técnico"} em ${dataHora(o.enviadoCampo)}.` + (st.k === "aprov" ? ` Validado por ${o.analisePor || "supervisor"} em ${dataHora(o.analiseEm)}.` : "") }));
+    kids.push(h("p", { class: "meta", style: "margin:0", text: `Verificação concluída por ${o.enviadoPor || o.tecnico || "técnico"} em ${dataHora(o.enviadoCampo)}.` + (st.k === "aprov" ? ` Encerrado por ${o.analisePor || "supervisor"} em ${dataHora(o.analiseEm)}.` : "") }));
     const linhaRev = it => { const g = reg(o, it.codigo);
       return h("div", { class: "rev-linha" },
         h("div", {}, h("b", { text: it.codigo + " " }), it.item,
@@ -414,32 +439,53 @@ function blocoAnalise(o) {
         st.k === "analisar" ? revControle(o, it) : (g.rev ? h("span", { class: "pill " + (g.rev === "aceito" ? "p-ok" : "p-bad"), text: g.rev === "aceito" ? "Aceito" : g.rev === "corrigido" ? "Corrigido" : "Corrigir" }) : null)); };
     if (corrigidos.length) kids.push(h("div", { class: "rev-box ok" }, h("b", { text: `${corrigidos.length} item(ns) corrigidos pelo técnico depois da devolução` }), corrigidos.map(linhaRev)));
     if (naos.length) kids.push(h("div", { class: "rev-box" }, h("b", { text: `${naos.length} item(ns) marcados como Não` }), naos.filter(i => !corrigidos.includes(i)).map(linhaRev)));
-    if (st.k === "analisar") {
-      // resumo da avaliação: o check de validação muda a situação do checklist automaticamente
-      const avaliar = [...new Set([...naos, ...corrigidos])], semAval = avaliar.filter(i => !["aceito", "corrigir"].includes(reg(o, i.codigo).rev || ""));
-      const aceitos = avaliar.filter(i => reg(o, i.codigo).rev === "aceito").length;
-      const obs = h("textarea", { id: "an-obs", placeholder: marcados.length ? "Comentário geral para o técnico (opcional)" : "Comentário (opcional)", style: "min-height:52px" });
-      const destino = marcados.length ? `o checklist volta ao técnico só com ${marcados.length === 1 ? "o item" : "os " + marcados.length + " itens"} para corrigir (${marcados.map(i => i.codigo).join(", ")})`
-        : "o checklist passa para Validado e a obra fica liberada para mobilização";
-      const chk = h("input", { type: "checkbox", id: "an-validar", disabled: semAval.length ? true : null });
-      chk.onchange = () => { if (!chk.checked) return; chk.disabled = true; analisar(o, marcados.length ? "Devolvido" : "Aprovado", obs.value.trim()); };
-      kids.push(h("p", { class: "meta", style: "margin:0", text: "Avalie cada item com Não: Aceitar ou Corrigir. Para pedir correção de um item com Sim ou N/A, use o botão Corrigir na tabela da obra, mais abaixo." }),
-        h("div", { class: "resumo-aval" },
-          h("b", { text: "Resumo da avaliação" }),
-          h("div", { class: "aval-nums" },
-            h("span", {}, h("b", { text: q.sim + q.na }), " Sim / N/A"),
-            h("span", {}, h("b", { text: aceitos, style: "color:var(--ok)" }), " Não aceitos"),
-            h("span", {}, h("b", { text: marcados.length, style: marcados.length ? "color:var(--bad)" : "" }), " para corrigir"),
-            h("span", {}, h("b", { text: semAval.length, style: semAval.length ? "color:var(--warn)" : "" }), " sem avaliação")),
-          h("label", { class: "f" }, "Comentário", obs),
-          h("label", { class: "check-validar" + (semAval.length ? " off" : marcados.length ? " devol" : " ok"), for: "an-validar" }, chk,
-            h("span", {}, h("b", { text: "Validei as informações deste checklist" }),
-              h("span", { class: "meta", text: semAval.length ? ` Marque Aceitar ou Corrigir em ${semAval.length === 1 ? "1 item" : semAval.length + " itens"} (${semAval.map(i => i.codigo).join(", ")}) para liberar a validação.` : ` Ao marcar, ${destino}.` }))))); }
+    if (st.k === "analisar") kids.push(...blocoEncerrar(o, naos, corrigidos, marcados));
     else { if (o.analiseObs) kids.push(h("p", { class: "meta", style: "margin:0", text: "Comentário: " + o.analiseObs }));
-      kids.push(h("div", { class: "row" }, h("button", { class: "btn", onclick: () => pdfLiberacao(o) }, "PDF de liberação para mobilização"),
-        h("button", { class: "more", onclick: () => analisar(o, "", "") }, "Desfazer validação"))); } }
+      if (o.ressalva) kids.push(h("div", { class: "notice warn", text: "Encerrado com ressalva: " + o.ressalva }));
+      kids.push(h("div", { class: "row" }, h("button", { class: "btn", onclick: () => pdfLiberacao(o) }, "Baixar termo de liberação"),
+        o.termo ? h("a", { class: "more", href: "https://drive.google.com/file/d/" + o.termo + "/view", target: "_blank", rel: "noopener" }, "Termo salvo no Drive") : null,
+        h("button", { class: "more", onclick: () => { if (confirm("Reabrir o checklist? Ele volta para análise e o termo deixa de valer.")) analisar(o, "", ""); } }, "Reabrir checklist"))); } }
   if (st.k !== "aprov") kids.push(h("button", { class: "more", style: "align-self:flex-start", onclick: () => pdfLiberacao(o) }, "Baixar PDF do checklist (prévia)"));
   return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px;border-width:2px;border-color:" + cor }, ...kids); }
+
+/* ---------- etapa 2 da conclusão: o supervisor encerra o checklist e libera a mobilização ---------- */
+function condicoesEncerrar(o, naos, corrigidos) {
+  const avaliar = [...new Set([...naos, ...corrigidos])], semAval = avaliar.filter(i => !["aceito", "corrigir"].includes(reg(o, i.codigo).rev || ""));
+  const mob = mobPrev(o), pl = planejamento(o), fo = faltas().filter(f => f.o.id === o.id);
+  const novos = fo.filter(f => f.sit === "novo"), repFora = fo.filter(f => f.sit === "reposicao" && (!f.d.prev || (mob && f.d.prev > mob)));
+  const aceitos = naos.filter(i => reg(o, i.codigo).rev === "aceito"), pendFora = aceitos.filter(i => { const g = reg(o, i.codigo); return !g.parte || !g.prev || (mob && g.prev > mob); });
+  return [
+    { ok: !semAval.length, duro: true, t: "Todo item com Não avaliado (Aceitar ou Corrigir)", d: semAval.length ? "Falta avaliar: " + semAval.map(i => i.codigo).join(", ") : "" },
+    { ok: pl.completo, t: "Planejamento e itens do cliente confirmados", d: pl.completo ? "" : `${pl.ok} de ${pl.total} confirmados` },
+    { ok: !novos.length, t: "Nenhum material “A resolver”", d: novos.length ? `${novos.length} item(ns) sem decisão na aba Materiais` : "", ir: novos.length ? "materiais" : "" },
+    { ok: !repFora.length, t: "Reposições com prazo até a mobilização" + (mob ? ` (${fmt(mob)})` : ""), d: repFora.length ? `${repFora.length} reposição(ões) sem prazo ou depois da mobilização` : "" },
+    { ok: !pendFora.length, t: "Pendências aceitas com quem resolve e prazo até a mobilização", d: pendFora.length ? "Ver: " + pendFora.map(i => i.codigo).join(", ") : "" }]; }
+function blocoEncerrar(o, naos, corrigidos, marcados) {
+  const out = [h("p", { class: "meta", style: "margin:0", text: "Avalie cada item com Não: Aceitar ou Corrigir. Para pedir correção de um item com Sim ou N/A, use o botão Corrigir na tabela da obra, mais abaixo." })];
+  const obs = h("textarea", { placeholder: marcados.length ? "Comentário geral para o técnico (opcional)" : "Comentário (opcional, vai no termo)", style: "min-height:52px" });
+  if (marcados.length) {
+    out.push(h("div", { class: "resumo-aval" }, h("b", { text: `${marcados.length} item(ns) para corrigir: ${marcados.map(i => i.codigo).join(", ")}` }), h("label", { class: "f" }, "Comentário", obs),
+      h("button", { class: "btn", style: "background:var(--bad);align-self:flex-start", onclick: e => { e.target.disabled = true; analisar(o, "Devolvido", obs.value.trim()); } }, "Devolver ao técnico para corrigir")));
+    return out; }
+  const cond = condicoesEncerrar(o, naos, corrigidos), duro = cond.some(c => !c.ok && c.duro), falhas = cond.filter(c => !c.ok), tudoOk = !falhas.length;
+  const ress = h("textarea", { placeholder: "Por que liberar mesmo assim? (vai no termo e nos indicadores)", style: "min-height:52px" });
+  const bt = h("button", { class: "btn" + (tudoOk ? " wa" : ""), disabled: duro || null, style: tudoOk ? "" : "background:var(--warn)" }, tudoOk ? "Encerrar e liberar mobilização" : "Encerrar com ressalva");
+  bt.onclick = async () => { if (!tudoOk && !ress.value.trim()) { toast("Escreva o motivo da ressalva."); ress.focus(); return; }
+    bt.disabled = true; bt.textContent = "Encerrando…"; await encerrarChecklist(o, obs.value.trim(), tudoOk ? "" : ress.value.trim()); };
+  out.push(h("div", { class: "resumo-aval" }, h("b", { text: "Condições para encerrar" }),
+    h("ul", { class: "cond-lista" }, cond.map(c => h("li", { class: c.ok ? "ok" : c.duro ? "bad" : "warn" }, h("span", { class: "cond-ic", text: c.ok ? "✓" : "✗" }),
+      h("span", {}, c.t, c.d ? h("span", { class: "meta", text: " · " + c.d }) : null, c.ir ? h("button", { class: "more", style: "margin-left:6px", onclick: () => { UI.obra = null; UI.aba = "materiais"; UI.mfiltro = "novo"; render(); scrollTo(0, 0); } }, "resolver") : null)))),
+    h("label", { class: "f" }, "Comentário", obs),
+    !tudoOk && !duro ? h("label", { class: "f" }, "Motivo da ressalva", ress) : null,
+    duro ? h("p", { class: "meta", style: "margin:0", text: "Avalie todos os itens com Não para poder encerrar." }) : null, bt));
+  return out; }
+async function encerrarChecklist(o, obs, ressalva) {
+  await analisar(o, "Aprovado", obs, ressalva);
+  const ob = D.obras[o.id]; if (!ob || ob.analise !== "Aprovado") return;
+  try { const b64 = await pdfLiberacao(ob, { salvar: true }); toast("Salvando o termo no Drive…");
+    const r = await api({ acao: "supSalvarTermo", obra: ob.id, b64 }); ob.termo = r.id; gravar("supt-dados", D);
+    toast(r.email ? "Termo salvo no Drive e enviado para " + r.email : "Termo salvo no Drive"); render(); }
+  catch (e) { toast("Encerrado, mas o termo não foi salvo: " + e.message + ". Use “Baixar termo de liberação”."); } }
 
 /* ---------- pendências: todos os "Não" das obras ativas ---------- */
 function pendencias() { const out = [];
@@ -490,63 +536,11 @@ function definirSenha(chave, min, max, salvar) {
   return h("span", { class: "row", style: "gap:6px" }, inp, h("button", { class: "btn", style: "padding:7px 10px;font-size:12px", onclick: ok }, "Salvar"),
     h("button", { class: "more", onclick: () => { UI.editSenha = null; render(); } }, "Cancelar"), msg); }
 /* ---------- acesso: minha senha, supervisores e avisos por e-mail ---------- */
-function telaAcesso_orig() {
-  const eu = D.eu || { nome: "", admin: false };
-  const m1 = h("span", { class: "meta" });
-  const minha = h("form", { class: "card form", onsubmit: async e => { e.preventDefault();
-      const n1 = $("#a-nova").value, n2 = $("#a-nova2").value;
-      if (n1.length < 6) { m1.textContent = "A senha precisa ter pelo menos 6 caracteres."; return; }
-      if (n1 !== n2) { m1.textContent = "As duas senhas não são iguais."; return; }
-      m1.textContent = "Salvando…";
-      try { await api({ acao: "supTrocarSenha", nova: n1 }); SENHA = n1; ssSet("sup-senha", SENHA); m1.textContent = ""; toast("Senha trocada"); e.target.reset(); }
-      catch (err) { m1.textContent = err.message === "senha" ? "Sessão expirada. Entre de novo." : err.message; } } },
-    h("div", { class: "full", style: "font-weight:700", text: "Minha senha · " + (eu.nome || "") }),
-    h("label", { class: "f" }, "Nova senha", h("input", { id: "a-nova", type: "password", autocomplete: "new-password", required: true, minlength: "6" })),
-    h("label", { class: "f" }, "Repita a nova senha", h("input", { id: "a-nova2", type: "password", autocomplete: "new-password", required: true })),
-    h("div", { class: "row full" }, h("button", { class: "btn", type: "submit" }, "Trocar minha senha"), m1),
-    eu.mestre ? h("p", { class: "meta full", style: "margin:0", text: "Esta é a senha do administrador. Ela fica guardada nas configurações protegidas da central, fora do código." }) : null);
-  const kids = [minha];
-  {
-    const m2 = h("span", { class: "meta" });
-    const novaSenhaSup = () => Math.random().toString(36).slice(2, 6) + "-" + String(1000 + Math.floor(Math.random() * 9000));
-    const salvarSup = async (s, aviso) => { try { await api({ acao: "supSalvarSupervisor", supervisor: s }); toast(aviso); await carregarCentral(); return true; } catch (e) { UI.erro = e.message; render(); return false; } };
-    const form = h("form", { class: "card form", onsubmit: async e => { e.preventDefault();
-        const s = { nome: $("#s-nome").value.trim(), email: $("#s-email").value.trim(), senha: $("#s-senha-n").value.trim(), admin: !!($("#s-admin") && $("#s-admin").checked), ativo: true };
-        if (s.senha.length < 6) { m2.textContent = "A senha precisa ter pelo menos 6 caracteres."; return; }
-        m2.textContent = "Salvando…";
-        if (await salvarSup(s, "Supervisor cadastrado. Envie a ele o usuário e a senha.")) m2.textContent = ""; else m2.textContent = UI.erro; } },
-      h("div", { class: "full", style: "font-weight:700", text: "Cadastrar supervisor" }),
-      h("label", { class: "f" }, "Nome", h("input", { id: "s-nome", required: true })),
-      h("label", { class: "f" }, "E-mail (opcional, para receber avisos)", h("input", { id: "s-email", type: "email", autocomplete: "off" })),
-      h("label", { class: "f" }, "Senha (digite ou use a sugerida, mínimo 6)", h("input", { id: "s-senha-n", required: true, value: novaSenhaSup(), minlength: "6", autocomplete: "off" })),
-      eu.admin ? h("label", { class: "f", style: "flex-direction:row;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:13.5px" }, h("input", { id: "s-admin", type: "checkbox" }), "Administrador (muda os avisos por e-mail e as contas de administrador)") : h("span"),
-      h("div", { class: "row full" }, h("button", { class: "btn", type: "submit" }, "Cadastrar supervisor"), m2));
-    const sups = (D.supervisores || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
-    kids.push(h("b", { text: "Supervisores" }),
-      h("p", { class: "meta", style: "margin:0", text: "Cadastre os supervisores e defina a senha de cada um. Eles entram no painel só com a senha, que precisa ser diferente da dos outros supervisores, e podem trocá-la depois em “Minha senha”. O nome fica registrado em quem autorizou, devolveu ou validou cada obra." }),
-      form,
-      sups.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["Supervisor", "E-mail", "Perfil", ""].map(t => h("th", { text: t })))),
-        h("tbody", {}, sups.map(s => h("tr", { style: s.ativo ? "" : "opacity:.55" }, h("td", {}, h("b", { text: s.nome })), h("td", { text: s.email }), h("td", { text: s.admin ? "Administrador" : "Supervisor" }),
-          h("td", {}, (s.admin && !eu.admin) ? h("span", { class: "meta", text: "só o administrador altera" }) : h("div", { class: "row" },
-            definirSenha("sup-" + s.nome, 6, null, async nova => { if (await salvarSup({ ...s, nomeAntigo: s.nome, senha: nova }, "Senha de " + s.nome + " definida")) { UI.senhaGerada = { nome: s.nome, senha: nova }; render(); } }),
-            h("button", { class: "btn sec", style: "padding:7px 10px;font-size:12px", onclick: () => salvarSup({ ...s, nomeAntigo: s.nome, ativo: !s.ativo }, s.ativo ? "Supervisor desativado" : "Supervisor reativado") }, s.ativo ? "Desativar" : "Reativar")))))))) : null,
-      UI.senhaGerada ? h("div", { class: "notice ok", text: `Nova senha de ${UI.senhaGerada.nome}: ${UI.senhaGerada.senha} (anote e envie a ele; ela não aparece de novo).` }) : null); }
-  if (eu.admin) {
-    const m3 = h("span", { class: "meta" });
-    kids.push(h("b", { text: "Avisos por e-mail" }),
-      h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px" },
-        h("p", { class: "meta", style: "margin:0", text: "A central manda e-mail quando: o técnico envia um checklist (para os supervisores); a obra é autorizada, devolvida ou aprovada (para o técnico, se tiver e-mail); e todo dia às 7h, um resumo das obras que mobilizam em até 7 dias sem checklist aprovado e das pendências vencidas." }),
-        h("label", { class: "f" }, "E-mails extras para os avisos dos supervisores (separados por vírgula)", h("input", { id: "c-emails", value: (D.config || {}).avisoEmails || "", placeholder: "gabriel.monteiro@ectas.com.br" })),
-        h("div", { class: "row" },
-          h("button", { class: "btn", onclick: async () => { m3.textContent = "Salvando…"; try { await api({ acao: "supSalvarConfig", config: { avisoEmails: $("#c-emails").value } }); m3.textContent = ""; toast("Avisos salvos"); await carregarCentral(); } catch (e) { m3.textContent = e.message; } } }, "Salvar"),
-          h("button", { class: "btn sec", onclick: async () => { const para = ($("#c-emails").value.split(/[,;\s]+/).filter(Boolean)[0]) || ""; m3.textContent = "Enviando…";
-            try { await api({ acao: "supTestarEmail", para }); m3.textContent = "E-mail de teste enviado para " + para + "."; } catch (e) { m3.textContent = e.message; } } }, "Enviar e-mail de teste"), m3))); }
-  return h("div", { style: "display:flex;flex-direction:column;gap:12px;max-width:900px" }, ...kids); }
-
 /* ---------- PDF de liberação para mobilização ---------- */
 let logoSup = null;
 const imgDims = src => new Promise(ok => { const i = new Image(); i.onload = () => ok({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => ok(null); i.src = src; });
-async function pdfLiberacao(o) {
+async function pdfLiberacao(o, opc) {
+  opc = opc || {};
   if (!window.jspdf) { toast("Aguarde o painel terminar de carregar."); return; }
   toast("Gerando o PDF…");
   if (!logoSup) { const b = await (await fetch("../logo.png")).blob(); logoSup = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); }); }
@@ -555,7 +549,7 @@ async function pdfLiberacao(o) {
   const aprovado = o.enviadoCampo && o.analise === "Aprovado", q = campoResumo(o), pl = planejamento(o);
   let y = 0;
   const cab = () => { doc.addImage(logoSup, "PNG", M, 8, 34, 9); doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...NAVY);
-    doc.text(aprovado ? "LIBERAÇÃO PARA MOBILIZAÇÃO" : "CHECKLIST DE PRÉ-INSTALAÇÃO", W - M, 12, { align: "right" });
+    doc.text(aprovado ? "TERMO DE LIBERAÇÃO PARA MOBILIZAÇÃO" : "CHECKLIST DE PRÉ-INSTALAÇÃO", W - M, 12, { align: "right" });
     doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...CINZA); doc.text(o.id + " · " + (o.nome || ""), W - M, 16.5, { align: "right" });
     doc.setDrawColor(102, 211, 205); doc.setLineWidth(0.8); doc.line(M, 20, W - M, 20); y = 26; doc.setTextColor(...TXT); };
   const quebra = alt => { if (y + alt > 284) { doc.addPage(); cab(); return true; } return false; };
@@ -572,14 +566,16 @@ async function pdfLiberacao(o) {
   const corResp = t => t === "Sim" ? [30, 123, 74] : t === "Não" ? [163, 18, 42] : [96, 96, 96];
   cab();
   // situação
-  doc.setFillColor(...(aprovado ? [221, 243, 230] : [255, 240, 199])); doc.roundedRect(M, y - 4, W - 2 * M, 12, 2, 2, "F");
-  doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...(aprovado ? [30, 123, 74] : [138, 90, 0]));
-  doc.text(aprovado ? "CHECKLIST VALIDADO · OBRA LIBERADA PARA MOBILIZAÇÃO" : "DOCUMENTO DE CONFERÊNCIA · CHECKLIST AINDA NÃO VALIDADO", M + 4, y + 3.5); y += 14; doc.setTextColor(...TXT);
+  const comRess = aprovado && o.ressalva;
+  doc.setFillColor(...(aprovado && !comRess ? [221, 243, 230] : [255, 240, 199])); doc.roundedRect(M, y - 4, W - 2 * M, 12, 2, 2, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...(aprovado && !comRess ? [30, 123, 74] : [138, 90, 0]));
+  doc.text(comRess ? "CHECKLIST ENCERRADO COM RESSALVA · MOBILIZAÇÃO LIBERADA" : aprovado ? "CHECKLIST ENCERRADO · OBRA LIBERADA PARA MOBILIZAÇÃO" : "DOCUMENTO DE CONFERÊNCIA · CHECKLIST AINDA NÃO ENCERRADO", M + 4, y + 3.5); y += 14; doc.setTextColor(...TXT);
   doc.setFontSize(9);
   const info = [["Obra", (o.id + " · " + (o.nome || ""))], ["Cliente", o.cliente], ["Cidade/UF", o.cidade], ["Modelo / tipo de ETE", o.modelo], ["Responsável ECTAS", o.respEctas], ["Contato do cliente", [o.contato, o.telefone].filter(Boolean).join(" · ")],
     ["Técnico de campo", o.tecnico], ["Previsão de mobilização", fmt(o.previsaoMob)], ["Autorizado ao campo", o.liberadoCampo ? dataHora(o.liberadoCampo) + (o.liberadoPor ? " por " + o.liberadoPor : "") : ""],
-    ["Checklist enviado", o.enviadoCampo ? dataHora(o.enviadoCampo) + (o.enviadoPor ? " por " + o.enviadoPor : "") : "ainda não enviado"],
-    ["Análise", o.analise ? (o.analise === "Aprovado" ? "Validado" : o.analise) + " em " + dataHora(o.analiseEm) + (o.analisePor ? " por " + o.analisePor : "") : "pendente"], ["Comentário da análise", o.analiseObs],
+    ["Verificação concluída", o.enviadoCampo ? dataHora(o.enviadoCampo) + (o.enviadoPor ? " por " + o.enviadoPor : "") : "ainda não concluída"],
+    ["Responsável do cliente", o.clienteNome],
+    ["Encerramento", o.analise ? (o.analise === "Aprovado" ? "Encerrado" : o.analise) + " em " + dataHora(o.analiseEm) + (o.analisePor ? " por " + o.analisePor : "") : "pendente"], ["Comentário", o.analiseObs], ["RESSALVA", aprovado ? o.ressalva : ""],
     ["Resultado", `Campo: ${q.sim} Sim · ${q.nao} Não · ${q.na} N/A · ${q.vazio} sem resposta · Supervisor (planejamento e cliente p/ mobilização): ${pl.ok}/${pl.total}`]];
   for (const [k, v] of info) { if (!v) continue; doc.setFont("helvetica", "bold"); doc.text(k + ":", M, y); doc.setFont("helvetica", "normal"); const t = doc.splitTextToSize(String(v), W - 2 * M - 46); quebra(t.length * 4.4); doc.text(t, M + 46, y); y += 4.4 * t.length; }
   y += 3;
@@ -618,12 +614,20 @@ async function pdfLiberacao(o) {
         if (col === 2) { col = 0; y += altLinha; altLinha = 0; }
       } catch (e) { } }
     if (col) y += altLinha; }
-  // assinatura do supervisor que analisou
-  if (aprovado) { quebra(24); y += 10; doc.setDrawColor(...CINZA); doc.line(M, y, M + 80, y); doc.setFontSize(8); doc.text((o.analisePor || "Supervisor") + " · ECTAS Saneamento", M, y + 4); doc.text("Validado em " + dataHora(o.analiseEm), M, y + 8); }
+  // assinaturas: responsável do cliente (no celular do técnico) e supervisor que encerrou
+  let assin = null;
+  if (o.assinatura && D.fonte === "central") { try { if (!cacheFoto[o.assinatura]) cacheFoto[o.assinatura] = api({ acao: "supFoto", id: o.assinatura }).then(r => "data:image/png;base64," + r.b64); assin = await cacheFoto[o.assinatura]; } catch (e) { } }
+  if (aprovado || assin || o.clienteNome) { quebra(36); y += 6;
+    if (assin) { try { doc.addImage(assin, "PNG", M + 5, y, 60, 18); } catch (e) { } }
+    y += 20; doc.setDrawColor(...CINZA); doc.setFontSize(8);
+    if (assin || o.clienteNome) { doc.line(M, y, M + 80, y); doc.text((o.clienteNome || "Responsável do cliente") + " · cliente", M, y + 4); doc.text("Na conclusão da verificação, " + dataHora(o.enviadoCampo), M, y + 8); }
+    if (aprovado) { doc.line(W - M - 80, y, W - M, y); doc.text((o.analisePor || "Supervisor") + " · ECTAS Saneamento", W - M - 80, y + 4); doc.text("Encerrado em " + dataHora(o.analiseEm), W - M - 80, y + 8); }
+    y += 12; }
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7); doc.setTextColor(...CINZA);
     doc.text("Gerado em " + new Date().toLocaleString("pt-BR") + ((D.eu && D.eu.nome) ? " por " + D.eu.nome : "") + " · ECTAS Saneamento", M, 292); doc.text(i + "/" + n, W - M, 292, { align: "right" }); }
-  doc.save(`${aprovado ? "Liberacao" : "Checklist"} ${o.id} ${hoje()}.pdf`); }
+  doc.save(`${aprovado ? "Termo de liberacao" : "Checklist"} ${o.id} ${hoje()}.pdf`);
+  if (opc.salvar) return doc.output("datauristring").split(",")[1]; }
 
 /* ---------- itens do checklist (carregados da planilha) ---------- */
 const ETAPAS = ["Mobilização", "Montagem", "Testes", "Start-up"];
@@ -658,12 +662,12 @@ async function importarItens(f) {
     if (CENTRAL.url) { await api({ acao: "supSalvarItens", itens: lista }); await carregarCentral(); }
     else { D.itens = lista; D.itensOrigem = `${f.name} (aba ${aba}) em ${new Date().toLocaleString("pt-BR")}`; if (!D.fonte) D.fonte = "arquivos"; gravar("supt-dados", D); }
     toast(`${ativos} itens carregados da planilha.`); render();
-  } catch (e) { UI.erro = e.senha ? "Senha do supervisor incorreta." : (e.message || "Não foi possível ler a planilha."); render(); } }
+  } catch (e) { UI.erro = e.senha ? e.message : (e.message || "Não foi possível ler a planilha."); render(); } }
 async function trocarQuem(it) {
   const novo = quemConfere(it) === "Campo" ? "Supervisor" : "Campo";
   const lista = (D.itens && D.itens.length ? D.itens : ITENS_BASE()).map(i => ({ ...i, quem: i.codigo === it.codigo ? novo : quemConfere(i) }));
   if (CENTRAL.url) { try { await api({ acao: "supSalvarItens", itens: lista }); toast(`${it.codigo} agora é conferido ${novo === "Campo" ? "pelo técnico em campo" : "pelo supervisor com o cliente"}`); await carregarCentral(); }
-    catch (e) { UI.erro = e.senha ? "Senha do supervisor incorreta." : "Sem conexão com a central."; render(); } }
+    catch (e) { UI.erro = e.senha ? e.message : "Sem conexão com a central."; render(); } }
   else { D.itens = lista; gravar("supt-dados", D); render(); } }
 function telaItens() {
   const its = itensAtivos(), cats = [...new Set(its.map(i => i.categoria))];
@@ -692,7 +696,7 @@ async function salvarTecnico(t, aviso) {
   UI.erro = "";
   if (CENTRAL.url) {
     try { await api({ acao: "supSalvarTecnico", tecnico: t }); toast(aviso); await carregarCentral(); return true; }
-    catch (e) { UI.erro = e.senha ? "Senha do supervisor incorreta." : (e.message && e.message !== "erro" ? e.message : "Sem conexão com a central."); render(); return false; } }
+    catch (e) { UI.erro = e.senha ? e.message : (e.message && e.message !== "erro" ? e.message : "Sem conexão com a central."); render(); return false; } }
   const lista = (D.tecnicos || []).filter(x => x.nome !== (t.nomeAntigo || t.nome));
   if (lista.some(x => x.codigo === t.codigo)) { UI.erro = "Esta senha já é de outro técnico."; render(); return false; }
   const novo = { nome: t.nome, codigo: t.codigo, telefone: t.telefone || "", ativo: t.ativo !== false };
@@ -1019,19 +1023,77 @@ function campoIdObra(o) {
       const n = $("#o-nome"), c = $("#o-cidade"); if (n && !n.value) n.value = x.nome; if (c && !c.value) c.value = x.local; } }), dl); }
 /* ---------- acesso ---------- */
 function telaAcesso() {
+  const eu = D.eu || {}, gerente = !!eu.gerente, cfg = D.config || {};
+  const geraSenha = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint32Array(10)); return Array.from(r, x => a[x % a.length]).join("").replace(/^(.{5})/, "$1-"); };
+  const card = (...k) => h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px" }, ...k);
+  const kids = [];
+  // minha conta
+  const m1 = h("span", { class: "meta" });
+  kids.push(h("b", { text: "Minha conta" }), h("form", { class: "card form", onsubmit: async e => { e.preventDefault();
+      const n1 = $("#a-nova").value, n2 = $("#a-nova2").value;
+      if (n1.length < 8) { m1.textContent = "A nova senha precisa ter pelo menos 8 caracteres."; return; }
+      if (n1 !== n2) { m1.textContent = "As duas senhas não são iguais."; return; }
+      m1.textContent = "Salvando…";
+      try { const j = await api({ acao: "supTrocarSenha", atual: $("#a-atual").value, nova: n1 }); TOKEN = j.token; ssSet("supt-token", TOKEN); m1.textContent = ""; toast("Senha trocada"); e.target.reset(); }
+      catch (err) { m1.textContent = err.message; } } },
+    h("div", { class: "full", style: "font-weight:700", text: `${eu.nome || NOME} · usuário ${eu.login || ""} · ${gerente ? "Gerente" : "Supervisor"}` }),
+    h("label", { class: "f" }, "Senha atual", h("input", { id: "a-atual", type: "password", autocomplete: "current-password", required: true })),
+    h("label", { class: "f" }, "Nova senha (mínimo 8)", h("input", { id: "a-nova", type: "password", autocomplete: "new-password", required: true, minlength: "8" })),
+    h("label", { class: "f" }, "Repita a nova senha", h("input", { id: "a-nova2", type: "password", autocomplete: "new-password", required: true })),
+    h("div", { class: "row full" }, h("button", { class: "btn", type: "submit" }, "Trocar minha senha"), m1)));
+  if (!gerente) { kids.push(h("p", { class: "meta", text: "Contas de supervisores, e-mails e conexão com o Diário são cuidados pelo gerente." }));
+    return h("div", { style: "display:flex;flex-direction:column;gap:12px;max-width:900px" }, ...kids); }
+  // supervisores (só o gerente)
+  const salvarSup = async (s, aviso) => { try { await api({ acao: "supSalvarSupervisor", supervisor: s }); toast(aviso); await carregarCentral(); return true; } catch (e) { toast(e.message); return false; } };
+  const m2 = h("span", { class: "meta" }), senhaNova = geraSenha();
+  const form = h("form", { class: "card form", onsubmit: async e => { e.preventDefault();
+      const s = { novo: true, nome: $("#n-nome").value.trim(), login: $("#n-login").value.trim().toLowerCase(), email: $("#n-email").value.trim(), senha: $("#n-senha").value.trim(), admin: $("#n-ger").checked, ativo: true };
+      m2.textContent = "Salvando…";
+      try { await api({ acao: "supSalvarSupervisor", supervisor: s }); UI.senhaGerada = { nome: s.nome, login: s.login, senha: s.senha }; m2.textContent = ""; await carregarCentral(); }
+      catch (err) { m2.textContent = err.message; } } },
+    h("div", { class: "full", style: "font-weight:700", text: "Cadastrar supervisor" }),
+    h("label", { class: "f" }, "Nome", h("input", { id: "n-nome", required: true })),
+    h("label", { class: "f" }, "Usuário (sem espaço, ex.: joao.silva)", h("input", { id: "n-login", required: true, pattern: "[a-zA-Z0-9._-]{3,30}", autocapitalize: "none", autocomplete: "off" })),
+    h("label", { class: "f" }, "E-mail (opcional, recebe avisos)", h("input", { id: "n-email", type: "email", autocomplete: "off" })),
+    h("label", { class: "f" }, "Senha gerada (pode trocar, mínimo 8)", h("input", { id: "n-senha", required: true, minlength: "8", value: senhaNova, autocomplete: "off" })),
+    h("label", { class: "f", style: "flex-direction:row;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:13.5px" }, h("input", { id: "n-ger", type: "checkbox" }), "Gerente (cria contas, e-mails e conexão com o Diário)"),
+    h("div", { class: "row full" }, h("button", { class: "btn", type: "submit" }, "Cadastrar"), m2));
+  const sups = (D.supervisores || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
+  kids.push(h("b", { text: "Supervisores" }),
+    h("p", { class: "meta", style: "margin:0", text: "Cada supervisor entra com o próprio usuário e senha. O nome dele fica registrado em quem autorizou, analisou e encerrou cada obra. Ao gerar uma senha nova ou desativar, a sessão aberta dele cai na hora. 5 senhas erradas seguidas bloqueiam o usuário por 15 minutos." }),
+    UI.senhaGerada ? h("div", { class: "notice ok", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
+      h("span", { class: "grow", text: `${UI.senhaGerada.nome}: usuário ${UI.senhaGerada.login} · senha ${UI.senhaGerada.senha}. Anote e envie a ele: a senha não aparece de novo.` }),
+      h("button", { class: "btn sec", style: "padding:6px 12px;font-size:13px", onclick: () => { navigator.clipboard && navigator.clipboard.writeText(`Painel do Checklist ECTAS\n${APP_CAMPO}supervisor.html\nUsuário: ${UI.senhaGerada.login}\nSenha: ${UI.senhaGerada.senha}`); toast("Copiado"); } }, "Copiar"),
+      h("button", { class: "more", onclick: () => { UI.senhaGerada = null; render(); } }, "Fechar")) : null,
+    form,
+    sups.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["Nome", "Usuário", "E-mail", "Perfil", ""].map(t => h("th", { text: t })))),
+      h("tbody", {}, sups.map(s => { const eu2 = s.login === eu.login;
+        return h("tr", { style: s.ativo ? "" : "opacity:.55" }, h("td", {}, h("b", { text: s.nome })), h("td", { text: s.login }), h("td", { text: s.email }),
+          h("td", { text: (s.admin ? "Gerente" : "Supervisor") + (s.ativo ? "" : " · desativado") }),
+          h("td", {}, h("div", { class: "row", style: "gap:6px;flex-wrap:nowrap" },
+            h("button", { class: "btn sec", style: "padding:6px 10px;font-size:12px", onclick: async () => { const nova = geraSenha();
+              if (!confirm(`Gerar uma senha nova para ${s.nome}? A senha atual deixa de valer.`)) return;
+              if (await salvarSup({ ...s, senha: nova }, "Senha nova gerada")) { UI.senhaGerada = { nome: s.nome, login: s.login, senha: nova }; render(); } } }, "Gerar senha nova"),
+            eu2 ? null : h("button", { class: "btn sec", style: "padding:6px 10px;font-size:12px", onclick: () => salvarSup({ ...s, admin: !s.admin }, s.admin ? "Agora é supervisor" : "Agora é gerente") }, s.admin ? "Tirar gerente" : "Tornar gerente"),
+            eu2 ? h("span", { class: "meta", text: "você" }) : h("button", { class: "btn sec", style: "padding:6px 10px;font-size:12px", onclick: () => salvarSup({ ...s, ativo: !s.ativo }, s.ativo ? "Supervisor desativado" : "Supervisor reativado") }, s.ativo ? "Desativar" : "Reativar")))); })))) : null);
+  // e-mails
   const m3 = h("span", { class: "meta" });
-  return h("div", { style: "display:flex;flex-direction:column;gap:12px;max-width:900px" },
-    h("div", { class: "card", style: "display:flex;flex-direction:column;gap:6px" }, h("b", { text: "Senha do painel" }),
-      h("p", { class: "meta", style: "margin:0", text: "Este painel usa a mesma senha do Painel do Diário de Obra. Para trocar a senha, troque no Painel do Diário. O seu nome (" + (NOME || "não informado") + ") fica registrado em quem autorizou, analisou e enviou listas." }),
-      h("button", { class: "btn sec", style: "align-self:flex-start", onclick: () => { NOME = ""; gravar("supt-nome", ""); SENHA = ""; ssSet("sup-senha", ""); render(); } }, "Trocar de usuário")),
-    h("b", { text: "Avisos por e-mail" }),
-    h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px" },
-      h("p", { class: "meta", style: "margin:0", text: "A central manda e-mail quando o técnico envia a verificação final ou a conferência de uma lista, e todo dia às 7h um resumo das obras que mobilizam em até 7 dias e das pendências vencidas." }),
-      h("label", { class: "f" }, "E-mails para os avisos (separados por vírgula)", h("input", { id: "c-emails", value: (D.config || {}).avisoEmails || "" })),
-      h("div", { class: "row" },
-        h("button", { class: "btn", onclick: async () => { m3.textContent = "Salvando…"; try { await api({ acao: "supSalvarConfig", config: { avisoEmails: $("#c-emails").value } }); m3.textContent = ""; toast("Avisos salvos"); await carregarCentral(); } catch (e) { m3.textContent = e.message; } } }, "Salvar"),
-        h("button", { class: "btn sec", onclick: async () => { const para = ($("#c-emails").value.split(/[,;\s]+/).filter(Boolean)[0]) || ""; m3.textContent = "Enviando…";
-          try { await api({ acao: "supTestarEmail", para }); m3.textContent = "E-mail de teste enviado para " + para + "."; } catch (e) { m3.textContent = e.message; } } }, "Enviar e-mail de teste"), m3))); }
+  kids.push(h("b", { text: "E-mails" }), card(
+    h("p", { class: "meta", style: "margin:0", text: "A central só manda e-mail para endereços cadastrados aqui ou nas contas dos supervisores. Avisos: verificação concluída, material faltando, resumo diário às 7h e o termo de liberação. Compras: recebe o PDF de reposição de materiais." }),
+    h("label", { class: "f" }, "E-mails para os avisos (separados por vírgula)", h("input", { id: "c-emails", value: cfg.avisoEmails || "" })),
+    h("label", { class: "f" }, "E-mails de compras (separados por vírgula)", h("input", { id: "c-compras", value: cfg.comprasEmails || "" })),
+    h("div", { class: "row" },
+      h("button", { class: "btn", onclick: async () => { m3.textContent = "Salvando…"; try { await api({ acao: "supSalvarConfig", config: { avisoEmails: $("#c-emails").value, comprasEmails: $("#c-compras").value } }); m3.textContent = ""; toast("E-mails salvos"); await carregarCentral(); } catch (e) { m3.textContent = e.message; } } }, "Salvar"),
+      h("button", { class: "btn sec", onclick: async () => { const para = ($("#c-emails").value.split(/[,;\s]+/).filter(Boolean)[0]) || ""; m3.textContent = "Enviando…";
+        try { await api({ acao: "supTestarEmail", para }); m3.textContent = "E-mail de teste enviado para " + para + "."; } catch (e) { m3.textContent = e.message; } } }, "Enviar e-mail de teste"), m3)));
+  // conexão com o Diário
+  const dg = D.diario || {}, m4 = h("span", { class: "meta" });
+  kids.push(h("b", { text: "Conexão com o Diário de Obra" }), card(
+    h("p", { class: "meta", style: "margin:0", text: "A central usa a senha do Painel do Diário para ler as obras, os técnicos e a Agenda. Ela fica guardada só na central e nunca volta ao navegador. Quando a senha do Painel do Diário for trocada, atualize aqui." }),
+    h("div", {}, h("span", { class: "pill " + (dg.ok ? "p-ok" : "p-bad"), text: dg.ok ? "Conectado" : dg.configurado ? "Falha: " + (dg.erro || "sem resposta do Diário") : "Não configurado" })),
+    h("label", { class: "f" }, "Senha do Painel do Diário", h("input", { id: "c-diario", type: "password", autocomplete: "off" })),
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: async () => { m4.textContent = "Conferindo…"; try { await api({ acao: "supConexaoDiario", senhaDiario: $("#c-diario").value }); m4.textContent = ""; toast("Conexão atualizada"); await carregarCentral(); } catch (e) { m4.textContent = e.message; } } }, "Salvar conexão"), m4)));
+  return h("div", { style: "display:flex;flex-direction:column;gap:12px;max-width:900px" }, ...kids); }
 
 /* ---------- fila de gravação: cada resposta fica salva neste navegador na hora e vai para a central em segundo plano.
    Dá para sair da obra, trocar de obra ou fechar a página sem esperar: o que não chegou à central é reenviado. ---------- */
@@ -1040,7 +1102,7 @@ function enfileirar(muds) {
   for (const m of muds) { const i = FILA.findIndex(x => x.obra === m.obra && x.cod === m.cod); if (i >= 0) FILA[i] = m; else FILA.push(m); }
   gravarFila(); pintarFila(); clearTimeout(timerFila); timerFila = setTimeout(enviarFila, 700); }
 async function enviarFila() {
-  if (enviandoFila || !FILA.length || !SENHA) { pintarFila(); return; }
+  if (enviandoFila || !FILA.length || !TOKEN) { pintarFila(); return; }
   if (!navigator.onLine) { pintarFila(); return; }
   enviandoFila = true; pintarFila();
   const lote = FILA.slice(0, 60);
@@ -1058,7 +1120,7 @@ addEventListener("online", () => enviarFila());
 // ao sair: grava o campo que estava sendo digitado e manda o que faltar mesmo com a página fechando
 addEventListener("pagehide", () => {
   const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ae.dispatchEvent(new Event("change", { bubbles: true }));
-  if (FILA.length && SENHA && navigator.sendBeacon) { try { navigator.sendBeacon(CENTRAL.url, new Blob([JSON.stringify({ acao: "supSalvarRespostas", mudancas: FILA, senha: SENHA, nome: NOME })], { type: "text/plain;charset=utf-8" })); } catch (e) { } } });
+  if (FILA.length && TOKEN && navigator.sendBeacon) { try { navigator.sendBeacon(CENTRAL.url, new Blob([JSON.stringify({ acao: "supSalvarRespostas", mudancas: FILA, token: TOKEN })], { type: "text/plain;charset=utf-8" })); } catch (e) { } } });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ae.blur(); enviarFila(); } });
 setTimeout(enviarFila, 1500);
 
@@ -1172,7 +1234,7 @@ function dialogoCompras(sel, lista) {
   const radios = h("div", { style: "display:flex;flex-direction:column;gap:6px" }, ops.map(([k, t], i) => h("label", { class: "row", style: "gap:8px;font-size:13.5px" },
     h("input", { type: "radio", name: "esc", checked: i === 0 || null, onchange: () => { esc = k; } }), t)));
   const semConf = h("input", { type: "checkbox", checked: true }), marcar = h("input", { type: "checkbox", checked: true });
-  const prazo = h("input", { type: "date", value: somaDiasSup(7) }), para = h("input", { type: "email", placeholder: "compras@…", value: ler("supt-compras", "") });
+  const prazo = h("input", { type: "date", value: somaDiasSup(7) }), para = h("input", { type: "text", placeholder: "cadastrado pelo gerente em Acesso", value: (D.config || {}).comprasEmails || ler("supt-compras", "") });
   const msg = h("span", { class: "meta" });
   const fundo = h("div", { class: "modal-fundo", onclick: e => { if (e.target === fundo) fundo.remove(); } });
   const executar = async enviar => {
@@ -1256,4 +1318,4 @@ async function pdfCompras(itens, op) {
 
 /* ---------- início (no fim do arquivo: todas as funções e constantes já existem) ---------- */
 render();
-if (CENTRAL.url && SENHA && NOME) carregarCentral();
+if (CENTRAL.url && TOKEN) carregarCentral();
