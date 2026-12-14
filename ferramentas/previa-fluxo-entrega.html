@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prévia · Entrega do kit ao técnico</title>
+<meta name="theme-color" content="#002B49">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=6">
+<style>
+.previa{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#FEF3E2;border:1px solid #B54708;border-radius:12px;padding:10px 14px;font-size:13.5px;color:#3A2A12}
+.fluxo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;counter-reset:p}
+.passo{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface);display:flex;flex-direction:column;gap:4px;position:relative}
+.passo .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;background:var(--accent);color:#fff}
+.passo.novo{border-color:#1F9D55;box-shadow:0 0 0 1px #1F9D55}
+.passo.novo .n{background:#1F9D55}
+.passo .quem{font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.passo b{font-size:14.5px}
+.tag-novo{position:absolute;top:10px;right:10px;font-size:10.5px;font-weight:800;color:#1F7A4D;background:#E3F4EC;border-radius:999px;padding:2px 8px}
+.diag td:first-child{font-weight:700;white-space:nowrap}
+.ok{color:#1F7A4D;font-weight:700}.falta{color:#B54708;font-weight:700}
+.telas{display:flex;gap:6px;flex-wrap:wrap}
+.telas button{font:inherit;font-weight:700;font-size:13.5px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:8px 14px;cursor:pointer}
+.telas button[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--surface)}
+.palco{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+.cel{width:340px;max-width:100%;border:10px solid #1B2430;border-radius:30px;background:var(--bg,#F2F5F8);overflow:hidden;flex:0 0 auto}
+.cel .topo{background:#002B49;color:#fff;padding:12px 14px;font-weight:700;font-size:14px}
+.cel .corpo{padding:12px;display:flex;flex-direction:column;gap:10px;min-height:420px}
+.legenda{flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.quadro{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+.col{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--surface-2);display:flex;flex-direction:column;gap:8px}
+.col h4{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.kitc{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface);display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+.aviso-verde{border:2px solid #1F9D55;border-radius:12px;padding:12px;background:#E9F7EF;color:#0F3D24;display:flex;flex-direction:column;gap:6px}
+.aviso-azul{border:2px solid var(--accent);border-radius:12px;padding:12px;background:var(--surface);display:flex;flex-direction:column;gap:6px}
+.barra{height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden}.barra i{display:block;height:100%;background:#D08A1E}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap wide">
+    <div class="logo"><img src="../logo.png" alt="ECTAS Saneamento"></div>
+    <div class="apptitle"><h1>Controle de Ferramentas</h1><p>Prévia · fluxo de entrega do kit</p></div>
+  </div>
+  <div class="stripe"></div>
+</header>
+
+<main class="wrap wide stack" style="padding-top:16px;padding-bottom:48px;gap:16px">
+  <div class="previa"><b>Prévia</b><span>Análise do aplicativo e proposta de melhoria. As telas abaixo são demonstração, com dados de exemplo; nada aqui grava nos dados reais.</span></div>
+
+  <section class="card stack">
+    <h2 style="margin:0">Sua ideia × como o aplicativo funciona hoje</h2>
+    <div class="tablebox"><table class="diag"><thead><tr><th>Etapa</th><th>Sua ideia</th><th>Hoje</th><th>Situação</th></tr></thead><tbody>
+      <tr><td>1. Cadastro</td><td>Supervisor cadastra as ferramentas do kit</td><td>Supervisor cadastra com foto, nº de controle e quantidade (lista nova ou botão 🧰 do kit)</td><td class="ok">✓ Funciona</td></tr>
+      <tr><td>2. Entrega</td><td>Supervisor entrega o kit ao técnico</td><td>Não existe a entrega pelo supervisor. O técnico autorizado abre o app e registra sozinho a "Retirada do kit", quando quiser. O supervisor só vê depois, na aprovação</td><td class="falta">Falta</td></tr>
+      <tr><td>3. Conferência na entrega</td><td>Técnico confere o que recebeu</td><td>A "Retirada" já é uma conferência: lê as etiquetas, fotos obrigatórias e assinatura com termo de responsabilidade</td><td class="ok">✓ Funciona</td></tr>
+      <tr><td>4. Com quem está</td><td>Kit fica sob responsabilidade de um técnico</td><td>O painel deduz pela última retirada. Dois técnicos autorizados no mesmo kit podem "retirar" o mesmo kit ao mesmo tempo</td><td class="falta">Melhorar</td></tr>
+      <tr><td>5. Conferência periódica</td><td>Técnico confere de tempos em tempos</td><td>Existe (prazo de 7 dias), mas o app não avisa o técnico que está vencendo; só o e-mail do supervisor avisa</td><td class="falta">Melhorar</td></tr>
+      <tr><td>6. Devolução</td><td>Kit volta para o supervisor</td><td>O técnico registra a devolução e o supervisor aprova. Não há o "recebi de volta" do supervisor conferindo as peças</td><td class="falta">Melhorar</td></tr>
+    </tbody></table></div>
+  </section>
+
+  <section class="stack" style="gap:8px">
+    <h2 style="margin:0">Fluxo proposto</h2>
+    <div class="fluxo">
+      <div class="passo"><span class="n">1</span><span class="quem">Supervisor · painel</span><b>Cadastra o kit</b><span class="mini">Ferramentas com foto e nº de controle (já existe).</span></div>
+      <div class="passo novo"><span class="tag-novo">NOVO</span><span class="n">2</span><span class="quem">Supervisor · painel</span><b>Entrega ao técnico</b><span class="mini">Escolhe o kit, o técnico e a obra. O kit fica "aguardando recebimento".</span></div>
+      <div class="passo novo"><span class="tag-novo">NOVO</span><span class="n">3</span><span class="quem">Técnico · app</span><b>Confere e recebe</b><span class="mini">O app mostra "Kit entregue para você". Ele confere peça por peça e assina o termo.</span></div>
+      <div class="passo novo"><span class="tag-novo">NOVO</span><span class="n">4</span><span class="quem">Técnico · app</span><b>Conferência periódica</b><span class="mini">O app avisa quando está vencendo. Só quem está com o kit confere.</span></div>
+      <div class="passo"><span class="n">5</span><span class="quem">Técnico · app</span><b>Devolve</b><span class="mini">Confere e assina a devolução (já existe).</span></div>
+      <div class="passo novo"><span class="tag-novo">NOVO</span><span class="n">6</span><span class="quem">Supervisor · painel</span><b>Recebe de volta</b><span class="mini">Confere o que voltou, registra faltas e libera o kit para a próxima entrega.</span></div>
+    </div>
+  </section>
+
+  <section class="card stack" style="gap:12px">
+    <h2 style="margin:0">Como fica na tela</h2>
+    <div class="telas" id="telas">
+      <button type="button" data-t="entregar" aria-pressed="true">2. Entregar o kit (painel)</button>
+      <button type="button" data-t="receber">3. Kit entregue (app)</button>
+      <button type="button" data-t="comigo">4. Kit comigo (app)</button>
+      <button type="button" data-t="quadro">Quadro dos kits (painel)</button>
+      <button type="button" data-t="volta">6. Receber devolução (painel)</button>
+    </div>
+
+    <div class="palco" data-tela="entregar">
+      <div class="card stack" style="flex:1;min-width:280px;max-width:560px;gap:12px">
+        <h3 style="margin:0">Entregar kit ao técnico</h3>
+        <div class="fields"><label class="field">Kit<select><option>KIT 1 -NOVO (disponível · 37 peças)</option><option>KIT 2 -NOVO (disponível · 33 peças)</option></select></label>
+        <label class="field">Técnico<select><option>Nathaly</option><option>Carlos (exemplo)</option></select></label></div>
+        <div class="fields"><label class="field">Obra / local<input value="ETE Jardim Paulista"></label><label class="field">Prazo de devolução (opcional)<input type="date" value="2026-12-31"></label></div>
+        <label class="field">Observação para o técnico<input placeholder="Ex.: conferir a furadeira, voltou da manutenção"></label>
+        <div class="aviso-azul"><b>O que acontece</b><span class="mini">O kit passa para "Aguardando recebimento". A Nathaly vê no app "Kit entregue para você" e precisa conferir as peças e assinar para receber. Enquanto isso, nenhum outro técnico consegue retirar este kit.</span></div>
+        <div class="row"><span class="spacer"></span><button type="button" class="btn primary" onclick="this.textContent='✓ Entregue (prévia)'">Entregar kit</button></div>
+      </div>
+      <div class="legenda"><b>Onde fica</b><span>Painel do Supervisor &gt; Painel, botão <b>"Entregar kit"</b> em cada kit disponível, e também na aba Movimentação.</span><span>Só aparecem os técnicos autorizados naquele kit (Cadastro &gt; Kits).</span><span>Se o técnico já estiver com outro kit, o painel avisa.</span></div>
+    </div>
+
+    <div class="palco" data-tela="receber" hidden>
+      <div class="cel"><div class="topo">Controle de Ferramentas · Nathaly</div><div class="corpo">
+        <div class="aviso-verde"><b>📦 Kit entregue para você</b><span><b>KIT 1 -NOVO</b> · 37 peças · ETE Jardim Paulista</span><span class="mini">Entregue pelo supervisor hoje às 08:10. Confira cada peça e assine para receber.</span><button type="button" class="btn primary">Conferir e receber</button></div>
+        <div class="card stack" style="gap:6px;padding:12px"><b>Como funciona</b><span class="mini">1. Leia a etiqueta QR de cada peça (o que não ler, digite e tire a foto).</span><span class="mini">2. Marque o que estiver faltando ou danificado.</span><span class="mini">3. Assine o termo de responsabilidade.</span></div>
+        <span class="mini">Se algo estiver faltando, você recebe o kit mesmo assim e a falta fica registrada no seu recebimento (não é cobrada de você).</span>
+      </div></div>
+      <div class="legenda"><b>O que muda para o técnico</b><span>O app abre direto no kit que foi entregue a ele; não precisa escolher kit nem tipo de registro.</span><span>A conferência é a mesma de hoje (QR Code, fotos obrigatórias, assinatura). Ao enviar, o kit passa a ficar <b>com ele</b>.</span><span>O que faltar na entrega fica registrado como falta da entrega, para não ser cobrado do técnico depois.</span></div>
+    </div>
+
+    <div class="palco" data-tela="comigo" hidden>
+      <div class="cel"><div class="topo">Controle de Ferramentas · Nathaly</div><div class="corpo">
+        <div class="card stack" style="gap:8px;padding:12px"><div class="row"><b>KIT 1 -NOVO</b><span class="spacer"></span><span class="chip c-info">Com você</span></div>
+          <span class="mini">Recebido em 10/12 · ETE Jardim Paulista · devolver até 31/12</span>
+          <span class="mini">Próxima conferência periódica: <b style="color:#B54708">vence em 2 dias</b> (17/12)</span>
+          <div class="barra"><i style="width:72%"></i></div>
+          <div class="row" style="gap:6px"><button type="button" class="btn primary small">Conferência periódica</button><button type="button" class="btn small">Devolver kit</button></div></div>
+        <div class="card stack" style="gap:6px;padding:12px"><b>Ocorrência ou pedido</b><span class="mini">Peça quebrou, sumiu ou precisa de material.</span><button type="button" class="btn small">Registrar</button></div>
+      </div></div>
+      <div class="legenda"><b>Regras novas</b><span>Só o técnico que recebeu faz a conferência periódica e a devolução do kit.</span><span>O app mostra quanto falta para a conferência periódica vencer (prazo atual: 7 dias) e avisa quando venceu.</span><span>Se o supervisor pediu prazo de devolução, ele aparece aqui.</span></div>
+    </div>
+
+    <div class="palco" data-tela="quadro" hidden>
+      <div class="quadro" style="flex:1">
+        <div class="col"><h4>Disponível</h4><div class="kitc"><b>KIT 2 -NOVO</b><span class="mini">33 peças · devolvido em 05/12, completo</span><button type="button" class="btn small primary">Entregar kit</button></div></div>
+        <div class="col"><h4>Aguardando recebimento</h4><div class="kitc"><b>Kit Partida (exemplo)</b><span class="mini">Entregue a Carlos hoje 08:10 · ainda não conferiu</span></div></div>
+        <div class="col"><h4>Com técnico</h4><div class="kitc"><b>KIT 1 -NOVO</b><span class="mini">Com Nathaly desde 10/12 · ETE Jardim Paulista</span><span class="mini" style="color:#B54708">Periódica vence em 2 dias</span></div></div>
+        <div class="col"><h4>Devolução a conferir</h4><div class="kitc"><b>Kit Mecânica (exemplo)</b><span class="mini">Devolvido por Marcos ontem · 2 faltas apontadas</span><button type="button" class="btn small">Receber devolução</button></div></div>
+      </div>
+      <div class="legenda" style="max-width:300px"><b>Quadro dos kits</b><span>Substitui o "Onde está cada kit agora" e fica no topo do Painel: cada kit em uma coluna conforme a situação.</span><span>Os botões levam direto à ação de cada etapa.</span></div>
+    </div>
+
+    <div class="palco" data-tela="volta" hidden>
+      <div class="card stack" style="flex:1;min-width:280px;max-width:620px;gap:10px">
+        <h3 style="margin:0">Receber devolução · Kit Mecânica (exemplo)</h3>
+        <span class="mini">Devolvido por Marcos (exemplo) ontem 17:34 · comparação com a entrega de 21/11</span>
+        <div class="tablebox"><table><thead><tr><th>Ferramenta</th><th class="num">Saiu</th><th class="num">Técnico devolveu</th><th>Você confere</th></tr></thead><tbody>
+          <tr><td>Trena - 50m</td><td class="num">1</td><td class="num" style="color:var(--bad);font-weight:800">0</td><td><select><option>Não voltou</option><option>Voltou</option></select></td></tr>
+          <tr><td>Caneta permanente</td><td class="num">3</td><td class="num" style="color:var(--bad);font-weight:800">2</td><td><select><option>Faltou 1</option><option>Voltou tudo</option></select></td></tr>
+          <tr><td>Nível bolha 50 cm</td><td class="num">1</td><td class="num">1 · danificada</td><td><select><option>Mandar para manutenção</option><option>Está boa</option></select></td></tr>
+          <tr><td class="mini" colspan="4">+ 30 itens conferidos sem diferença</td></tr></tbody></table></div>
+        <label class="field">Observação<input placeholder="Ex.: trena ficou na obra, técnico vai trazer"></label>
+        <div class="row"><span class="mini">O que não voltou vira ocorrência aberta, em nome do técnico.</span><span class="spacer"></span><button type="button" class="btn primary" onclick="this.textContent='✓ Recebido (prévia)'">Confirmar recebimento</button></div>
+      </div>
+      <div class="legenda"><b>Fecha o ciclo</b><span>Hoje o supervisor só aprova a devolução. Com isso, ele confirma o que realmente voltou.</span><span>Faltas viram ocorrência em nome do técnico, peça danificada pode ir direto para "em manutenção", e o kit volta para <b>Disponível</b>.</span></div>
+    </div>
+  </section>
+
+  <section class="card stack" style="gap:6px">
+    <h2 style="margin:0">Resumo das melhorias</h2>
+    <span>1. <b>Entrega pelo supervisor</b>, com técnico, obra e prazo de devolução.</span>
+    <span>2. <b>Recebimento pelo técnico</b> com conferência e assinatura (a "Retirada" de hoje passa a ser este passo).</span>
+    <span>3. <b>Kit com um responsável só</b>: ninguém retira kit que está com outro técnico; só quem recebeu faz a periódica e a devolução.</span>
+    <span>4. <b>Aviso da conferência periódica no app</b> do técnico (contagem dos dias).</span>
+    <span>5. <b>Recebimento da devolução pelo supervisor</b>, com faltas virando ocorrência e peça danificada indo para manutenção.</span>
+    <span>6. <b>Quadro dos kits</b> no Painel: disponível, aguardando recebimento, com técnico, devolução a conferir.</span>
+    <span class="mini">O histórico, as fotos, a aba Movimentação e o Excel continuam como estão. A regra atual de "Técnicos autorizados" continua valendo para escolher a quem entregar.</span>
+  </section>
+</main>
+<script>
+document.getElementById("telas").onclick=e=>{const b=e.target.closest("[data-t]");if(!b)return;
+  document.querySelectorAll("#telas [data-t]").forEach(x=>x.setAttribute("aria-pressed",x===b));
+  document.querySelectorAll("[data-tela]").forEach(p=>p.hidden=p.dataset.tela!==b.dataset.t);};
+</script>
+</body>
+</html>
