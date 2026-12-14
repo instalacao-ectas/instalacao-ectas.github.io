@@ -163,7 +163,7 @@ function ler_(sh, cols) {
       let x = v[j];
       if (x instanceof Date) x = CARIMBO.indexOf(c[0]) >= 0 ? x.toISOString() : Utilities.formatDate(x, TZ, "yyyy-MM-dd");
       // IDs e códigos sempre como texto: a planilha transforma "12345" em número e a obra deixava de ser encontrada
-      if (CHAVES.indexOf(c[0]) >= 0) x = x === null || x === undefined ? "" : String(x).trim();
+      if (CHAVES.indexOf(c[0]) >= 0 || TEXTO.indexOf(c[0]) >= 0) x = x === null || x === undefined ? "" : String(x).trim();
       o[c[0]] = x === null || x === undefined ? "" : (typeof x === "number" ? x : String(x));
     });
     return o;
@@ -173,8 +173,11 @@ function valor_(k, x) {
   if (x === undefined || x === null || x === "") return "";
   if (DATAS.indexOf(k) >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(x)) { const p = x.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
   if (CARIMBO.indexOf(k) >= 0) { const d = new Date(x); return isNaN(d) ? "" : d; }
+  if (JSON_LONGO.indexOf(k) >= 0) return limpa_(x, 49000);   // listas de materiais: o JSON inteiro (antes era cortado em 3000 caracteres)
+  if (TEXTO.indexOf(k) >= 0) return "'" + limpa_(x, 100);        // "00" continua "00" (a planilha transformava em 0)
   return typeof x === "string" ? limpa_(x) : x;
 }
+const JSON_LONGO = ["itens", "conferencia", "analise", "envios"], TEXTO = ["revisao"];
 function linha_(cols, o) { return cols.map(c => valor_(c[0], o[c[0]])); }
 function textoNasChaves_(sh, cols) {   // garante formato texto nas colunas de ID antes de gravar
   cols.forEach((c, i) => { if (CHAVES.indexOf(c[0]) >= 0) sh.getRange(2, i + 1, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat("@"); });
