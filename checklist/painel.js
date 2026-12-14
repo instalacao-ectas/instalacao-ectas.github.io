@@ -107,7 +107,6 @@ function topo() {
   const ac = [];
   if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: carregarCentral }, UI.carregando ? "Atualizando…" : "Atualizar"));
   if (CENTRAL.url && SENHA && NOME) ac.push(h("button", { class: "acao", onclick: async () => { if (FILA.length) { toast("Salvando antes de sair…"); await enviarFila(); if (FILA.length) { toast("Sem conexão: as alterações ficam guardadas neste navegador e são enviadas quando você entrar de novo."); } } SENHA = ""; ssSet("sup-senha", ""); NOME = ""; gravar("supt-nome", ""); D = { obras: {}, itens: [], fonte: "" }; gravar("supt-dados", D); UI.obra = null; UI.form = null; render(); } }, "Sair"));
-  if (D.fonte) ac.push(h("button", { class: "acao", onclick: exportar }, "Exportar Excel"));
   $("#acoes").replaceChildren(...ac); }
 
 function render() {
