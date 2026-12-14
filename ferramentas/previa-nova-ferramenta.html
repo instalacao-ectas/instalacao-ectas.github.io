@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prévia · Nova ferramenta no kit</title>
+<meta name="theme-color" content="#002B49">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=5">
+<style>
+.previa{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#FEF3E2;border:1px solid #B54708;border-radius:12px;padding:10px 14px;font-size:13.5px;color:#3A2A12}
+.nf{display:grid;grid-template-columns:200px 1fr;gap:18px;align-items:start}
+@media (max-width:640px){.nf{grid-template-columns:1fr}}
+.fotoslot{width:200px;height:200px;border-radius:12px;border:2px dashed #D08A1E;background:var(--surface-2);display:grid;place-items:center;overflow:hidden;cursor:pointer;font:inherit;font-size:13px;color:#B54708;text-align:center;padding:0}
+.fotoslot.ok{border:1px solid var(--line)}
+.fotoslot img{width:100%;height:100%;object-fit:cover}
+.opcoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}
+.opcao{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;cursor:pointer;background:var(--surface)}
+.opcao:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.opcao input{margin-top:3px;width:18px;height:18px}
+.numgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.numgrid input{font:600 14px var(--mono,monospace);text-transform:uppercase}
+.numgrid input::placeholder{text-transform:none;font-family:var(--font);font-weight:400}
+.numgrid input.err{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}
+.destino{border:2px solid var(--accent);border-radius:12px;padding:12px 14px;background:var(--surface)}
+.ok-pub{border:2px solid #1F9D55;border-radius:12px;padding:14px;background:#E9F7EF;color:#0F3D24}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.sec{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:2px 0 -4px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap wide">
+    <div class="logo"><img src="../logo.png" alt="ECTAS Saneamento"></div>
+    <div class="apptitle"><h1>Painel do Supervisor</h1><p>Controle de Ferramentas</p></div>
+  </div>
+  <div class="stripe"></div>
+</header>
+<nav class="tabs"><div class="wrap wide" role="tablist">
+  <button type="button" disabled>Painel</button><button type="button" disabled>Aprovações</button><button type="button" disabled>Movimentação</button><button type="button" disabled>Ocorrências</button><button type="button" disabled>Matriz por kit</button><button type="button" disabled>Códigos e etiquetas</button><button type="button" aria-selected="true">Cadastro</button>
+</div></nav>
+
+<main class="wrap wide stack" style="padding-top:16px;padding-bottom:48px;gap:14px">
+  <div class="previa"><b>Prévia</b><span>Tela de demonstração. Técnicos, kits e números de exemplo; nada aqui grava nos dados reais.</span></div>
+
+  <div class="card stack" id="lista">
+    <div class="row"><h3>Ferramentas</h3><span class="spacer"></span><button type="button" class="btn primary small" id="abrir">+ Nova ferramenta para um kit</button></div>
+    <p class="mini" style="margin:0">Cadastra a ferramenta com foto, já destina ao kit do técnico responsável e cria os números de controle das etiquetas. Na próxima conferência, o técnico já precisa conferir a ferramenta nova.</p>
+    <div class="tablebox"><table><thead><tr><th>Ferramenta</th><th>Kit</th><th class="num">Qtd</th><th>Nº de controle</th></tr></thead><tbody id="tb"></tbody></table></div>
+  </div>
+
+  <div class="card stack" id="form" hidden style="gap:14px">
+    <div class="row"><h3 style="margin:0">Nova ferramenta para um kit</h3><span class="spacer"></span><button type="button" class="btn small" id="cancelar">Cancelar</button></div>
+    <div class="nf">
+      <div class="stack" style="gap:6px"><button type="button" class="fotoslot" id="foto"><span>📷<br>Tirar foto<br><b>obrigatória</b></span></button>
+        <button type="button" class="linkbtn" id="fotoArqBtn" style="font-size:12px">🖼 escolher arquivo</button>
+        <input type="file" accept="image/*" capture="environment" id="fotoIn" hidden><input type="file" accept="image/*" id="fotoArq" hidden></div>
+      <div class="stack" style="gap:12px">
+        <label class="field">Nome da ferramenta<input id="nome" list="cat" maxlength="160" placeholder="Ex.: Alicate Amperímetro"></label>
+        <datalist id="cat"></datalist>
+        <div class="mini" id="nomeAviso" hidden></div>
+
+        <div class="sec">Destino</div>
+        <div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px">
+          <label class="field">Técnico responsável<select id="tec"></select></label>
+          <label class="field">Kit<select id="kit"></select></label>
+        </div>
+        <div class="mini" id="kitInfo"></div>
+
+        <div class="sec">Quantidade e controle</div>
+        <div class="row" style="gap:10px;align-items:flex-end"><label class="field" style="flex:0 0 110px">Quantidade<input id="qtd" type="number" min="1" max="99" value="1" inputmode="numeric"></label></div>
+        <div class="opcoes">
+          <label class="opcao"><input type="radio" name="tipo" value="qr" checked><span><b>Etiqueta QR</b><br><span class="mini">Cada unidade com seu nº de controle, conferida peça por peça.</span></span></label>
+          <label class="opcao"><input type="radio" name="tipo" value="cont"><span><b>Só contagem</b><br><span class="mini">Itens pequenos ou de consumo, conferidos pela quantidade.</span></span></label>
+        </div>
+        <div class="field" id="numBox"><span>Nº de controle da etiqueta (você define)</span>
+          <div class="numgrid" id="nums"></div>
+          <div class="row" style="gap:6px"><button type="button" class="btn small" id="seq">Preencher sequência</button><button type="button" class="btn small" id="lerQr">📷 Ler etiqueta colada</button><span class="mini" id="numMsg"></span></div>
+        </div>
+        <label class="row" style="gap:8px;font-size:14px"><input type="checkbox" id="exige" style="width:18px;height:18px"> Exigir foto desta ferramenta em toda conferência</label>
+      </div>
+    </div>
+    <div class="destino stack" style="gap:6px" id="resumo"></div>
+    <div class="row"><span class="mini" id="falta" style="color:var(--bad)"></span><span class="spacer"></span><button type="button" class="btn primary" id="salvar">Cadastrar e destinar ao kit</button></div>
+  </div>
+
+  <div class="ok-pub stack" id="feito" hidden style="gap:8px"></div>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const toast=t=>{const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>e.hidden=true,3200);};
+// ---------- dados de exemplo ----------
+const TECS=[{login:"nathaly",nome:"Nathaly"},{login:"carlos",nome:"Carlos (exemplo)"},{login:"marcos",nome:"Marcos (exemplo)"}];
+const KITS=[{id:"k1",nome:"KIT 1 -NOVO",responsavel:"Nathaly",tecnicos:["nathaly"]},{id:"k4",nome:"Kit Mecânica (exemplo)",responsavel:"Carlos (exemplo)",tecnicos:["carlos","marcos"]},{id:"k5",nome:"Kit Partida de ETE (exemplo)",responsavel:"Marcos (exemplo)",tecnicos:["marcos"]}];
+const FERR=[["Alicate Universal 8 polegadas","k1",2,["FER-0007","FER-0008"]],["Múltimetro MDV 0610","k1",1,["FER-0021"]],["Furadeira Bateria 18 V","k4",1,["MEC-001"]],["Caneta permanente","k1",3,[]]];
+const USADOS=new Set(FERR.flatMap(f=>f[3]));
+$("cat").innerHTML=FERR.map(f=>`<option value="${esc(f[0])}">`).join("");
+function tabela(){$("tb").innerHTML=FERR.map(([n,k,q,c])=>`<tr><td>${esc(n)}</td><td>${esc(KITS.find(x=>x.id===k).nome)}</td><td class="num">${q}</td><td>${c.length?c.map(x=>`<code class="k">${esc(x)}</code>`).join(" "):`<span class="mini">só contagem</span>`}</td></tr>`).join("");}
+tabela();
+// ---------- formulário ----------
+const F={foto:"",nums:[""]};
+const normN=v=>String(v||"").toUpperCase().replace(/\s+/g,"");
+const CODIGO_OK=/^[A-Z0-9][A-Z0-9\-\/._]{0,19}$/;
+const proximo=(v,p)=>{const m=String(v).match(/^(.*?)(\d+)(\D*)$/);return m?m[1]+String(+m[2]+p).padStart(m[2].length,"0")+m[3]:"";};
+const tipo=()=>document.querySelector('[name=tipo]:checked').value;
+$("tec").innerHTML=`<option value="">Escolha o técnico</option>`+TECS.map(t=>`<option value="${t.login}">${esc(t.nome)}</option>`).join("");
+function kitsDoTec(l){return KITS.filter(k=>k.tecnicos.includes(l));}
+function preencherKits(){const l=$("tec").value,ks=l?kitsDoTec(l):KITS;
+  $("kit").innerHTML=(ks.length>1||!l?`<option value="">Escolha o kit</option>`:"")+ks.map(k=>`<option value="${k.id}">${esc(k.nome)}</option>`).join("");
+  if(ks.length===1)$("kit").value=ks[0].id;atualizar();}
+$("tec").onchange=preencherKits;
+$("kit").onchange=()=>{const k=KITS.find(x=>x.id===$("kit").value);if(k&&!$("tec").value){const t=TECS.find(t=>t.nome===k.responsavel);if(t)$("tec").value=t.login;}atualizar();};
+function numsUI(){const q=Math.max(1,Math.min(99,+$("qtd").value||1));F.nums=F.nums.slice(0,q);while(F.nums.length<q)F.nums.push("");
+  const vistos={};$("nums").innerHTML=F.nums.map((v,i)=>{const n=normN(v),dup=n&&(USADOS.has(n)||vistos[n]),bad=n&&!CODIGO_OK.test(n);if(n)vistos[n]=1;
+    return `<input data-n="${i}" value="${esc(v)}" maxlength="20" placeholder="${i===0?"Ex.: ELE-045":"Unidade "+(i+1)}" class="${dup||bad?"err":""}" title="${dup?"Este número já está em uso":bad?"Use letras, números, - / . _":""}" autocapitalize="characters">`;}).join("");
+  $("nums").querySelectorAll("[data-n]").forEach(i=>{i.oninput=()=>{F.nums[+i.dataset.n]=normN(i.value);resumo();};i.onchange=()=>numsUI();});
+  $("seq").hidden=F.nums.length<2;}
+function problemas(){const p=[];if(!F.foto)p.push("tire a foto");if(!$("nome").value.trim())p.push("informe o nome");if(!$("kit").value)p.push("escolha o kit");
+  if(tipo()==="qr"){const vistos={};let vaz=0,dup=0,bad=0;F.nums.forEach(v=>{const n=normN(v);if(!n)vaz++;else{if(USADOS.has(n)||vistos[n])dup++;if(!CODIGO_OK.test(n))bad++;vistos[n]=1;}});
+    if(vaz)p.push(`defina ${vaz} nº de controle`);if(dup)p.push(`${dup} nº já em uso`);if(bad)p.push(`${bad} nº com caractere inválido`);}
+  return p;}
+function resumo(){const k=KITS.find(x=>x.id===$("kit").value),t=TECS.find(x=>x.login===$("tec").value),nome=$("nome").value.trim()||"(sem nome)",q=F.nums.length;
+  const ex=FERR.find(f=>f[0].toLowerCase()===nome.toLowerCase());
+  $("nomeAviso").hidden=!ex;$("nomeAviso").innerHTML=ex?`Já existe <b>${esc(ex[0])}</b> no cadastro: as unidades novas serão somadas a essa ferramenta.`:"";
+  $("kitInfo").innerHTML=k?`Técnicos autorizados no kit: <b>${esc(k.tecnicos.map(l=>(TECS.find(t=>t.login===l)||{}).nome||l).join(", "))}</b> · responsável: ${esc(k.responsavel)}`:($("tec").value&&!kitsDoTec($("tec").value).length?`<span style="color:var(--bad)">Este técnico não está autorizado em nenhum kit.</span>`:"");
+  $("resumo").innerHTML=k?`<b>Vai entrar no ${esc(k.nome)}${t?` (${esc(t.nome)})`:""}</b>
+    <span>${esc(nome)} · ${q} ${q>1?"unidades":"unidade"} · ${tipo()==="qr"?`etiquetas: ${F.nums.map(n=>`<code class="k">${esc(normN(n)||"?")}</code>`).join(" ")}`:"só contagem"}${$("exige").checked?" · foto em toda conferência":""}</span>
+    <span class="mini">A partir de agora, a conferência periódica, a retirada e a devolução desse kit passam a exigir esta ferramenta. Fica registrado no histórico da peça quem cadastrou e quando.</span>`
+    :`<span class="mini">Escolha o técnico responsável ou o kit para ver o destino.</span>`;
+  const p=problemas();$("falta").textContent=p.length?"Falta: "+p.join(", ")+".":"";$("salvar").disabled=!!p.length;}
+function atualizar(){$("numBox").hidden=tipo()!=="qr";numsUI();resumo();}
+["nome","exige"].forEach(id=>$(id).oninput=resumo);$("exige").onchange=resumo;
+$("qtd").oninput=atualizar;document.querySelectorAll('[name=tipo]').forEach(r=>r.onchange=atualizar);
+$("seq").onclick=()=>{if(!F.nums[0])return toast("Digite o número da primeira unidade (ex.: ELE-045).");if(!proximo(F.nums[0],1))return toast("O primeiro número precisa terminar em algarismos.");
+  for(let i=1;i<F.nums.length;i++)F.nums[i]=proximo(F.nums[0],i);numsUI();resumo();};
+$("lerQr").onclick=()=>toast("Na versão final abre a câmera e coloca o número da etiqueta lida na próxima unidade vazia.");
+const usarFoto=f=>{if(!f)return;const r=new FileReader();r.onload=()=>{F.foto=r.result;$("foto").innerHTML=`<img src="${F.foto}" alt="">`;$("foto").classList.add("ok");resumo();};r.readAsDataURL(f);};
+$("foto").onclick=()=>$("fotoIn").click();$("fotoArqBtn").onclick=()=>$("fotoArq").click();
+$("fotoIn").onchange=e=>usarFoto(e.target.files[0]);$("fotoArq").onchange=e=>usarFoto(e.target.files[0]);
+$("abrir").onclick=()=>{$("lista").hidden=true;$("feito").hidden=true;$("form").hidden=false;F.foto="";F.nums=[""];$("foto").innerHTML=`<span>📷<br>Tirar foto<br><b>obrigatória</b></span>`;$("foto").classList.remove("ok");$("nome").value="";$("qtd").value=1;$("tec").value="";preencherKits();window.scrollTo(0,0);};
+$("cancelar").onclick=()=>{$("form").hidden=true;$("lista").hidden=false;};
+$("salvar").onclick=()=>{const k=KITS.find(x=>x.id===$("kit").value),nome=$("nome").value.trim(),cods=tipo()==="qr"?F.nums.map(normN):[];
+  FERR.push([nome,k.id,F.nums.length,cods]);cods.forEach(c=>USADOS.add(c));tabela();
+  $("form").hidden=true;$("feito").hidden=false;
+  $("feito").innerHTML=`<h3 style="margin:0">✓ ${esc(nome)} cadastrada no ${esc(k.nome)}</h3>
+   <span>${F.nums.length} ${F.nums.length>1?"unidades":"unidade"}${cods.length?": "+cods.map(c=>`<code class="k">${esc(c)}</code>`).join(" "):" (só contagem)"}. O técnico já vê no app na próxima conferência.</span>
+   <div class="row">${cods.length?`<button type="button" class="btn primary" onclick="this.textContent='(na versão final baixa o PDF só com estas etiquetas)'">Imprimir as etiquetas destas peças</button>`:""}<button type="button" class="btn" id="outra">Cadastrar outra</button><button type="button" class="btn" id="voltar">Voltar à lista</button></div>`;
+  $("outra").onclick=()=>$("abrir").click();$("voltar").onclick=()=>{$("feito").hidden=true;$("lista").hidden=false;};};
+preencherKits();
+})();
+</script>
+</body>
+</html>
