@@ -477,6 +477,9 @@ function acaoSupervisor_(b) {
       case "ferramentaSalvar": return ferramentaSalvar_(b.ferramenta || {});
       case "ferramentaExcluir": return ferramentaExcluir_(String(b.id || ""));
       case "pecasCriar": return pecasCriar_(b);
+      case "kitFerramentaAdicionar": return kitFerramentaAdicionar_(b);
+      case "kitFerramentaRemover": return kitFerramentaRemover_(b);
+      case "kitFerramentaQtd": return kitFerramentaQtd_(b);
       case "pecaSalvar": return pecaSalvar_(b.peca || {});
       case "patrimoniosSalvar": return patrimoniosSalvar_(b.lista);
       case "situacaoRegistrar": return situacaoRegistrar_(b);
@@ -612,11 +615,13 @@ function pecasCriar_(b) {
   const sh = aba_("pecas"), ini = sh.getLastRow() + 1;
   const linhas = codigos.map(c => [c, String(b.ferramenta), String(b.kit), "ativa", quando, "", "", ""]);
   bloco_(sh, ini, linhas.length, 8).setNumberFormat("@").setValues(linhas);
+  sincronizarQtdKits_(String(b.ferramenta), [String(b.kit)]);
   return { ok: true, codigos: codigos };
 }
 function pecaSalvar_(p) {
   const atual = ler_("pecas").find(x => String(x.codigo) === String(p.codigo));
   if (!atual) return { ok: false, erro: "Peça não encontrada." };
+  const kitAntes = String(atual.kit || "");
   if (p.kit !== undefined) { if (!kits_().some(k => k.id === String(p.kit))) return { ok: false, erro: "Kit não encontrado." }; atual.kit = String(p.kit); }
   if (p.situacao !== undefined) { if (["ativa", "manutencao", "baixada"].indexOf(p.situacao) < 0) return { ok: false, erro: "Situação inválida." }; atual.situacao = p.situacao; }
   if (p.obs !== undefined) atual.obs = limpa_(p.obs, 300);
@@ -627,6 +632,7 @@ function pecaSalvar_(p) {
     atual.patrimonio = pat;
   }
   gravar_("pecas", atual, atual._linha);
+  if (p.kit !== undefined && String(p.kit) !== kitAntes) sincronizarQtdKits_(String(atual.ferramenta), [kitAntes, String(p.kit)]);
   return { ok: true };
 }
 
@@ -646,6 +652,109 @@ function fotoCadastro_(b) {
   gravar_(tipo, atual, atual._linha);
   if (antiga) { try { DriveApp.getFileById(antiga).setTrashed(true); } catch (e) { } }
   return { ok: true, foto: nova };
+}
+
+/* ---------- ferramentas de um kit: adicionar, remover e ajustar a quantidade ---------- */
+const ehPerm_ = f => String(f.grupo || "permanente").trim().toLowerCase() === "permanente";
+const qtdKitsDe_ = f => jsonLer_(f.qtd_kits, null) || {};
+// nos kits com etiqueta, a quantidade da ferramenta é o número de peças (não baixadas) que estão nele
+function sincronizarQtdKits_(idFerr, kitsComEtiqueta) {
+  const f = ler_("ferramentas").find(x => String(x.id) === String(idFerr));
+  if (!f || !ehPerm_(f)) return;
+  const q = qtdKitsDe_(f), ps = pecas_().filter(p => p.ferramenta === String(idFerr) && p.situacao !== "baixada");
+  kitsComEtiqueta.filter(Boolean).forEach(k => { const n = ps.filter(p => p.kit === String(k)).length; if (n) q[k] = n; else delete q[k]; });
+  f.qtd_kits = JSON.stringify(q);
+  f.qtd = Math.max(0, ...Object.values(q).map(Number));
+  if (!Object.keys(q).length && !ps.some(p => p.kit)) f.ativa = "Não"; else f.ativa = "Sim";
+  gravar_("ferramentas", f, f._linha);
+}
+function kitFerramentaAdicionar_(b) {
+  const kit = kits_().find(k => k.id === String(b.kit) && k.ativo);
+  if (!kit) return { ok: false, erro: "Escolha um kit ativo." };
+  const tipo = b.tipo === "cont" ? "cont" : "qr", qtd = Math.max(1, Math.min(999, Math.floor(Number(b.qtd) || 1)));
+  const linhas = ler_("ferramentas");
+  let f = b.ferramenta ? linhas.find(x => String(x.id) === String(b.ferramenta)) : null;
+  const nome = limpa_(b.nome, 160).trim().replace(/\s+/g, " ");
+  if (!f) {
+    if (!nome) return { ok: false, erro: "Informe o nome da ferramenta." };
+    // mesmo nome de uma ferramenta já cadastrada (mesmo inativa): reaproveita, para manter o histórico
+    f = linhas.find(x => ehPerm_(x) && normNome_(x.descricao) === normNome_(nome) && /^s/i.test(String(x.ativa))) ||
+        linhas.find(x => ehPerm_(x) && normNome_(x.descricao) === normNome_(nome)) || null;
+  }
+  if (!f && !b.foto) return { ok: false, erro: "Tire a foto da ferramenta." };
+  if (f && !f.foto && !b.foto) return { ok: false, erro: "Esta ferramenta ainda não tem foto de cadastro. Tire a foto." };
+  let cods = [];
+  if (tipo === "qr") {
+    cods = (Array.isArray(b.nums) ? b.nums : []).slice(0, qtd).map(normCod_);
+    if (cods.length !== qtd || cods.some(c => !c)) return { ok: false, erro: "Defina o nº de controle de cada unidade." };
+    const ruim = cods.find(c => !/^[A-Z0-9][A-Z0-9\-\/._]{0,19}$/.test(c));
+    if (ruim) return { ok: false, erro: "O nº " + ruim + " tem caractere não aceito (use letras, números, - / . _ e até 20 caracteres)." };
+    const existentes = {}; pecas_().forEach(p => existentes[normCod_(p.codigo)] = p);
+    const vistos = {};
+    for (const c of cods) {
+      if (existentes[c]) return { ok: false, erro: "O nº " + c + " já está em uso (" + (ferramentas_().find(x => x.id === existentes[c].ferramenta) || { desc: "outra peça" }).desc + ")." };
+      if (vistos[c]) return { ok: false, erro: "O nº " + c + " está repetido." }; vistos[c] = 1;
+    }
+  }
+  const quando = agora_();
+  const foto = b.foto ? salvarArquivo_(b.foto, "image/jpeg", "Cadastro " + (f ? String(f.descricao) : nome) + ".jpg") : "";
+  const nova = !f;
+  if (!f) {
+    const maxItem = Math.max(0, ...linhas.filter(x => /^s/i.test(String(x.ativa)) && ehPerm_(x)).map(x => Number(x.item) || 0));
+    f = { id: "f" + Date.now().toString(36), item: maxItem + 1, descricao: nome, qtd: 0, grupo: "permanente", ativa: "Sim", foto: foto, exige_foto: "", qtd_kits: "{}", _linha: 0 };
+  }
+  if (!/^s/i.test(String(f.ativa))) {
+    // ferramenta da lista antiga voltando: entra no fim da lista atual
+    f.item = Math.max(0, ...linhas.filter(x => /^s/i.test(String(x.ativa)) && ehPerm_(x)).map(x => Number(x.item) || 0)) + 1;
+    f.qtd_kits = "{}";
+  }
+  if (!f.foto && foto) f.foto = foto;
+  if (b.exigeFoto) f.exige_foto = "Sim";
+  f.ativa = "Sim";
+  const q = qtdKitsDe_(f);
+  if (tipo === "cont") q[kit.id] = (Number(q[kit.id]) || 0) + qtd;
+  f.qtd_kits = JSON.stringify(q);
+  f.qtd = Math.max(0, ...Object.values(q).map(Number));
+  gravar_("ferramentas", f, f._linha || 0);
+  if (cods.length) {
+    const sh = aba_("pecas"), ini = sh.getLastRow() + 1;
+    const fotoPeca = foto && foto !== String(f.foto) ? foto : "";
+    bloco_(sh, ini, cods.length, 8).setNumberFormat("@").setValues(cods.map(c => [c, String(f.id), kit.id, "ativa", quando, "", fotoPeca, ""]));
+    sincronizarQtdKits_(f.id, [kit.id]);
+  }
+  return { ok: true, ferramenta: String(f.id), codigos: cods, nova: nova };
+}
+// tira a ferramenta (ou só algumas peças) do kit; as peças ficam cadastradas "sem kit" para poderem ir para outro kit
+function kitFerramentaRemover_(b) {
+  const kit = kits_().find(k => k.id === String(b.kit));
+  const f = ler_("ferramentas").find(x => String(x.id) === String(b.ferramenta));
+  if (!kit || !f) return { ok: false, erro: "Kit ou ferramenta não encontrados." };
+  const sel = Array.isArray(b.codigos) && b.codigos.length ? b.codigos.map(String) : null;
+  const dia = Utilities.formatDate(new Date(), TZ, "dd/MM/yyyy");
+  let n = 0;
+  ler_("pecas").forEach(p => {
+    if (String(p.ferramenta) !== String(f.id) || String(p.kit) !== kit.id) return;
+    if (sel && sel.indexOf(String(p.codigo)) < 0) return;
+    p.kit = ""; p.obs = limpa_(("Retirada do " + kit.nome + " em " + dia + ". " + String(p.obs || "")).trim(), 300);
+    gravar_("pecas", p, p._linha); n++;
+  });
+  if (!sel) { const q = qtdKitsDe_(f); delete q[kit.id]; f.qtd_kits = JSON.stringify(q); f.qtd = Math.max(0, ...Object.values(q).map(Number)); gravar_("ferramentas", f, f._linha); }
+  sincronizarQtdKits_(f.id, n ? [kit.id] : []);
+  return { ok: true, pecas: n };
+}
+// quantidade de uma ferramenta "só contagem" (sem etiqueta) no kit; 0 tira do kit
+function kitFerramentaQtd_(b) {
+  const kit = kits_().find(k => k.id === String(b.kit));
+  const f = ler_("ferramentas").find(x => String(x.id) === String(b.ferramenta));
+  if (!kit || !f) return { ok: false, erro: "Kit ou ferramenta não encontrados." };
+  if (pecas_().some(p => p.ferramenta === String(f.id) && p.kit === kit.id && p.situacao !== "baixada"))
+    return { ok: false, erro: "Esta ferramenta tem peças com etiqueta neste kit: adicione ou remova as peças." };
+  const qtd = Math.max(0, Math.min(999, Math.floor(Number(b.qtd) || 0))), q = qtdKitsDe_(f);
+  if (qtd) q[kit.id] = qtd; else delete q[kit.id];
+  f.qtd_kits = JSON.stringify(q); f.qtd = Math.max(0, ...Object.values(q).map(Number));
+  gravar_("ferramentas", f, f._linha);
+  sincronizarQtdKits_(f.id, []);
+  return { ok: true };
 }
 
 /* ---------- lista nova (refazer do zero): rascunho do supervisor e publicação ---------- */
