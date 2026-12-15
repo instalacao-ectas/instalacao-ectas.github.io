@@ -475,7 +475,16 @@ function condicoesEncerrar(o, naos, corrigidos) {
     { ok: pl.completo, t: "Planejamento e itens do cliente confirmados", d: pl.completo ? "" : `${pl.ok} de ${pl.total} confirmados` },
     { ok: !novos.length, t: "Nenhum material “A resolver”", d: novos.length ? `${novos.length} item(ns) sem decisão na aba Materiais` : "", ir: novos.length ? "materiais" : "" },
     { ok: !repFora.length, t: "Reposições com prazo até a mobilização" + (mob ? ` (${fmt(mob)})` : ""), d: repFora.length ? `${repFora.length} reposição(ões) sem prazo ou depois da mobilização` : "" },
-    { ok: !pendFora.length, t: "Pendências aceitas com quem resolve e prazo até a mobilização", d: pendFora.length ? "Ver: " + pendFora.map(i => i.codigo).join(", ") : "" }]; }
+    { ok: !pendFora.length, t: "Pendências aceitas com quem resolve e prazo até a mobilização", d: pendFora.length ? "Ver: " + pendFora.map(i => i.codigo).join(", ") : "" },
+    ...condRevisao(o)]; }
+function condRevisao(o) {
+  const ls = o.listas || [], comRev = ls.filter(l => (l.mudancas || {}).rev), out = [];
+  if (comRev.length) { const p = comRev.filter(l => (l.revPend || []).length);
+    out.push({ ok: !p.length, t: "Listas revisadas conferidas pelo técnico", d: p.map(l => `${(l.titulo || l.arquivo)} R${l.revisao}: ${l.revPend.length} item(ns) a conferir`).join("; ") }); }
+  const sob = ls.flatMap(l => Object.entries(l.sobras || {}).map(([k, x]) => ({ k, x })));
+  if (sob.length) { const sem = sob.filter(s => !s.x.dest);
+    out.push({ ok: !sem.length, t: "Sobras guardadas", d: sem.length ? `${sem.length} item(ns): ` + sem.map(s => `${s.k.replace(/^R/, "")} (${fmtN(s.x.q)} ${s.x.un || ""})`).join(", ") : "" }); }
+  return out; }
 function blocoEncerrar(o, naos, corrigidos, marcados) {
   const out = [h("p", { class: "meta", style: "margin:0", text: "Avalie cada item com Não: Aceitar ou Corrigir. Para pedir correção de um item com Sim ou N/A, use o botão Corrigir na tabela da obra, mais abaixo." })];
   const obs = h("textarea", { placeholder: marcados.length ? "Comentário geral para o técnico (opcional)" : "Comentário (opcional, vai no PDF)", style: "min-height:52px" });
@@ -994,6 +1003,8 @@ function cartaoLista(o, l) {
   const decidir = async (n, d, extra) => { try { await api({ acao: "supDecidirMaterial", uid: l.uid, n, decisao: d, ...(extra || {}) }); await carregarCentral(); } catch (e) { toast(e.message); } };
   const kids = [h("div", { class: "row" }, h("b", { text: (l.titulo || l.arquivo) + (l.revisao ? " · rev. " + l.revisao : "") }), h("span", { class: "pill " + st.c, text: st.t }), h("span", { class: "grow" }),
     h("button", { class: "more", onclick: () => { UI.listaAberta = aberto ? null : chave; render(); } }, aberto ? "Fechar" : "Ver itens"))];
+  kids.push(...infoRevisao(l));
+  if (UI.revisao && UI.revisao[l.uid]) kids.push(blocoComparacao(o, l, UI.revisao[l.uid]));
   if (!(l.itens || []).length) kids.push(h("div", { class: "notice erro", text: "Esta lista ficou sem itens por um erro da versão de teste (já corrigido). Exclua a lista e anexe o PDF de novo." }));
   kids.push(h("div", { class: "meta", text: [l.arquivo, `${vale.length} itens para conferir`, l.enviadaEm ? "enviada em " + dataHora(l.enviadaEm) + (l.por ? " por " + l.por : "") : "", l.conferidoEm ? "conferida em " + dataHora(l.conferidoEm) + " por " + (l.conferidoPor || "técnico") : ""].filter(Boolean).join(" · ") }));
   if (env.length) kids.push(h("div", { class: "notice " + (div.length ? "" : "ok"), text: "Envios do técnico: " + env.slice(-4).reverse().map(e => `${dataHora(e.em)} · ${e.por || ""} · ${e.falta} faltando` + (e.zero !== undefined ? ` (${e.zero} não veio, ${e.sem} sem conferir)` : "") + (e.obs ? ` (“${e.obs}”)` : "")).join("  |  ") }));
@@ -1007,16 +1018,106 @@ function cartaoLista(o, l) {
         h("button", { class: "ck-b rev-b", style: d.d === "aceito" ? "background:var(--ok);color:#fff;border-color:var(--ok)" : "", onclick: () => decidir(i.n, d.d === "aceito" ? "" : "aceito") }, "Aceitar")),
         d.d === "reposicao" ? h("label", { class: "pl-data" }, h("span", { text: "Prazo da reposição" }), h("input", { type: "date", value: d.prev || "", onchange: e => decidir(i.n, "reposicao", { prev: e.target.value, obs: d.obs || "" }) })) : null))); }
   if (aberto) kids.push(tabelaItens(l.itens || [], i => { const c = conf[i.n] || {}; return c.s ? h("span", { class: "pill " + (c.s === "ok" ? "p-ok" : "p-warn"), style: "margin-left:4px", text: c.s === "ok" ? "✓" : c.s === "zero" ? "✕ não veio" : "½ " + (c.rec || "") }) : null; }));
+  const inpRev = h("input", { type: "file", accept: "application/pdf,.pdf", hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ""; if (f) lerRevisao(o, l, f); } });
   kids.push(h("div", { class: "row" },
+    h("label", { class: "btn sec", style: "padding:7px 12px;font-size:13px;cursor:pointer" }, "Anexar nova revisão", inpRev),
     !l.enviadaEm ? h("button", { class: "btn", style: "padding:7px 12px;font-size:13px", onclick: async () => { try { await api({ acao: "supSalvarLista", lista: { uid: l.uid, obra: o.id, arquivo: l.arquivo, titulo: l.titulo, tipo: l.tipo, revisao: l.revisao, itens: l.itens, enviar: true } }); toast("Lista enviada ao técnico"); await carregarCentral(); } catch (e) { toast(e.message); } } }, "Enviar ao campo") : null,
     (!l.conferidoEm || !(l.itens || []).length) ? (() => { const bt = h("button", { class: "more", style: "color:var(--bad)" }, "Excluir lista");
       bt.onclick = async () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para excluir"; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Excluir lista"; } }, 4000); return; }
         try { await api({ acao: "supExcluirLista", uid: l.uid }); toast("Lista excluída"); await carregarCentral(); } catch (e) { toast(e.message); } }; return bt; })() : null));
   return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px;background:var(--surface2)" }, ...kids); }
+/* ---------- nova revisão de uma lista (a engenharia muda a lista depois de enviada ao campo) ---------- */
+async function lerRevisao(o, l, f) {
+  if (!window.LerListaPdf || !window.pdfjsLib) { toast("Leitor de PDF ainda carregando. Tente de novo."); return; }
+  try { const buf = await f.arrayBuffer(); const r = await LerListaPdf(new Uint8Array(buf.slice(0)), f.name);
+    if (!r.itens.length) { toast(`Não encontrei a tabela de itens em ${f.name}.`); return; }
+    UI.revisao = UI.revisao || {}; UI.revisao[l.uid] = { arquivo: f.name, b64: b64DeArquivo(buf), r, cmp: compararRevisao(l, r) }; UI.listaAberta = null; render();
+  } catch (e) { toast("Não consegui ler " + f.name + "."); } }
+// compara a revisão nova com a atual pelo código do item (a numeração pode mudar) e leva a conferência do técnico para a numeração nova
+function compararRevisao(l, r) {
+  const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+  const chave = i => i.cod ? "c:" + String(i.cod).trim() : "d:" + semAc(i.desc);
+  const conf = l.conferencia || {}, an = l.analise || {}, sob0 = l.sobras || {};
+  const velhos = (l.itens || []).filter(i => !/^R/.test(i.n)), retAnt = (l.itens || []).filter(i => /^R/.test(i.n));
+  const mapa = {}; velhos.forEach(i => (mapa[chave(i)] = mapa[chave(i)] || []).push(i));
+  const usados = new Set(), itens = r.itens.map(i => ({ ...i })), conf2 = {}, an2 = {}, sobras = {}, mud = {}, pend = [], lin = [];
+  const recDe = (c, q) => !c || !c.s ? null : c.s === "ok" ? q : c.s === "parcial" ? numQ(c.rec) : 0;
+  for (const ni of itens) {
+    const fora = ni.cor === "excluido" || ni.cor === "definir", vi = (mapa[chave(ni)] || []).find(x => !usados.has(x));
+    if (!vi) { if (!fora) { mud[ni.n] = { t: "novo", para: ni.qtd }; pend.push(ni.n); lin.push({ t: "novo", ni }); } continue; }
+    usados.add(vi);
+    const c = conf[vi.n], d = an[vi.n], q1 = numQ(vi.qtd), q2 = numQ(ni.qtd), rec = recDe(c, q1);
+    if (sob0[vi.n]) sobras[ni.n] = sob0[vi.n];
+    if (fora) { if (rec) sobras[ni.n] = { q: rec, un: ni.un, desc: ni.desc, motivo: "retirado" }; mud[ni.n] = { t: "retirado", de: vi.qtd }; lin.push({ t: "retirado", ni, vi, rec }); continue; }
+    if (q1 === q2) { if (c) conf2[ni.n] = c; if (d) an2[ni.n] = d; continue; }
+    mud[ni.n] = { t: "alterado", de: vi.qtd, para: ni.qtd }; const L = { t: "alterado", ni, vi, rec };
+    if (rec === null) { pend.push(ni.n); if (d) an2[ni.n] = d; L.acao = "Continua a conferir"; }
+    else if (rec >= q2) { conf2[ni.n] = { s: "ok", rec: "" }; if (rec > q2) { sobras[ni.n] = { q: +(rec - q2).toFixed(2), un: ni.un, desc: ni.desc, motivo: "diminuiu" }; L.acao = `Continua ok · sobra ${fmtN(rec - q2)} (guardar)`; } else L.acao = "Continua ok"; }
+    else { conf2[ni.n] = rec > 0 ? { s: "parcial", rec: String(rec), rev: true } : { s: "zero", rec: "0", rev: true }; if (d) an2[ni.n] = d; pend.push(ni.n); L.acao = `Volta para a conferir: faltam ${fmtN(q2 - rec)}`; }
+    lin.push(L); }
+  // itens da revisão anterior que saíram da lista
+  for (const vi of velhos) { if (usados.has(vi)) continue; const c = conf[vi.n], rec = recDe(c, numQ(vi.qtd)), k = "R" + vi.n;
+    itens.push({ ...vi, n: k, cor: "excluido" }); mud[k] = { t: "retirado", de: vi.qtd }; if (c) conf2[k] = c;
+    if (rec) sobras[k] = { q: rec, un: vi.un, desc: vi.desc, motivo: "retirado" }; lin.push({ t: "retirado", ni: { ...vi, n: k }, vi, rec }); }
+  for (const ri of retAnt) if (sob0[ri.n] && !itens.some(x => x.n === ri.n)) { itens.push(ri); sobras[ri.n] = sob0[ri.n]; if (conf[ri.n]) conf2[ri.n] = conf[ri.n]; }
+  const iguais = itens.filter(i => !mud[i.n] && !/^R/.test(i.n) && i.cor !== "excluido" && i.cor !== "definir").length;
+  return { itens, conferencia: conf2, analise: an2, sobras, mudancas: { itens: mud }, revPend: pend, lin, iguais,
+    n: { novo: lin.filter(x => x.t === "novo").length, alterado: lin.filter(x => x.t === "alterado").length, retirado: lin.filter(x => x.t === "retirado").length } }; }
+function blocoComparacao(o, l, R) {
+  const r = R.r, c = R.cmp, revN = r.info.revisao || "?", msg = h("span", { class: "meta" });
+  const fechar = () => { delete UI.revisao[l.uid]; render(); };
+  const enviar = async bt => { bt.disabled = true; msg.textContent = "Enviando…";
+    try { await api({ acao: "supRevisarLista", uid: l.uid, lista: { arquivo: R.arquivo, titulo: r.titulo, tipo: r.tipo, revisao: revN, itens: c.itens, pdfB64: R.b64 },
+        conferencia: c.conferencia, analise: c.analise, sobras: c.sobras, mudancas: c.mudancas, revPend: c.revPend });
+      delete UI.revisao[l.uid]; toast(l.enviadaEm ? `Revisão ${revN} enviada ao técnico` : `Lista substituída pela revisão ${revN}`); await carregarCentral(); }
+    catch (e) { msg.textContent = e.message; bt.disabled = false; } };
+  const cab = h("div", { class: "row", style: "flex-wrap:wrap;gap:8px" }, h("b", { style: "font-size:15px", text: r.titulo || l.titulo || "Lista" }),
+    h("span", { class: "pill p-na", text: "rev. " + (l.revisao || "?") }), h("b", { style: "color:var(--muted)", text: "→" }), h("span", { class: "pill p-mob", text: "rev. " + revN + " · nova" }),
+    h("span", { class: "grow" }), h("span", { class: "meta", text: `${R.arquivo} · ${r.itens.length} itens lidos em ${r.paginas} página(s)` }));
+  if (!l.enviadaEm) return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px;border:2px solid var(--azul)" }, cab,
+    h("div", { class: "notice", text: "Esta lista ainda não foi enviada ao técnico: a revisão nova só substitui a atual." }),
+    h("div", { class: "row" }, (() => { const b = h("button", { class: "btn", onclick: () => enviar(b) }, `Substituir pela revisão ${revN}`); return b; })(), h("button", { class: "btn sec", onclick: fechar }, "Cancelar"), msg));
+  const etq = t => t === "novo" ? h("span", { class: "etq etq-novo", text: "Novo" }) : t === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : h("span", { class: "etq", style: "background:var(--bad);color:#fff", text: "Retirado" });
+  const conf0 = l.conferencia || {}, txtConf = (vi, rec) => { const cc = vi ? conf0[vi.n] : null; if (!cc || !cc.s) return h("span", { class: "meta", text: vi ? "não conferido" : "—" });
+    return h("span", { class: "pill " + (cc.s === "ok" ? "p-ok" : "p-warn"), text: cc.s === "ok" ? "✓ chegaram " + fmtN(rec) : cc.s === "zero" ? "✕ não veio" : "½ chegaram " + fmtN(rec) }); };
+  const linhas = c.lin.map(x => h("tr", { style: x.t === "retirado" ? "opacity:.85" : "" },
+    h("td", {}, etq(x.t), " ", x.t === "retirado" && x.vi ? x.vi.n : x.ni.n),
+    h("td", {}, x.t === "retirado" ? h("s", { text: x.ni.desc }) : x.ni.desc, h("div", { class: "meta", text: [x.ni.cod && "Cód. " + x.ni.cod, x.ni.fab].filter(Boolean).join(" · ") })),
+    h("td", { class: "n", text: x.vi ? x.vi.qtd : "—" }), h("td", { class: "n" }, x.t === "retirado" ? "—" : h("b", { text: x.ni.qtd }), x.t === "retirado" ? null : " " + (x.ni.un || "")),
+    h("td", {}, txtConf(x.vi, x.rec)),
+    h("td", { text: x.t === "novo" ? "Entra como a conferir" : x.t === "retirado" ? (x.rec ? `Sai da conferência · sobra ${fmtN(x.rec)} (guardar)` : "Sai da conferência") : x.acao })));
+  const concluida = !!o.enviadoCampo, nPend = c.revPend.length;
+  const bt = h("button", { class: "btn wa" }, `Enviar revisão ${revN} ao campo`); bt.onclick = () => enviar(bt);
+  return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:12px;border:2px solid var(--azul)" }, cab,
+    h("div", { class: "notice", text: `Comparação com a revisão ${l.revisao || "atual"}` + (l.conferidoEm ? `, que o técnico conferiu em ${dataHora(l.conferidoEm)}` : "") + ". Confira o que muda antes de enviar." }),
+    h("div", { class: "row", style: "flex-wrap:wrap;gap:8px" },
+      h("span", { class: "pill", style: "background:#00B050;color:#fff;font-size:13px;padding:6px 12px", text: `${c.n.novo} novo(s)` }),
+      h("span", { class: "pill", style: "background:#FFE600;color:#4A3B00;font-size:13px;padding:6px 12px", text: `${c.n.alterado} com quantidade alterada` }),
+      h("span", { class: "pill p-bad", style: "font-size:13px;padding:6px 12px", text: `${c.n.retirado} retirado(s)` }),
+      h("span", { class: "pill p-na", style: "font-size:13px;padding:6px 12px", text: `${c.iguais} iguais (mantêm a conferência)` })),
+    c.lin.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["Item", "Descrição", "R" + (l.revisao || "ant."), "R" + revN, "Conferência do técnico", "O que acontece"].map((t, i) => h("th", { class: i === 2 || i === 3 ? "n" : "", text: t })))), h("tbody", {}, linhas)))
+      : h("p", { class: "meta", text: "Nenhuma mudança de item ou quantidade entre as revisões." }),
+    concluida && nPend ? h("div", { class: "notice warn", text: `O técnico já concluiu a verificação desta obra. Ao enviar a revisão ${revN}, só a conferência desta lista reabre, e apenas para ${nPend} item(ns): ${c.revPend.join(", ")}. O resto continua travado.` }) : null,
+    h("div", { class: "row", style: "flex-wrap:wrap" }, bt, h("button", { class: "btn sec", onclick: fechar }, "Cancelar"),
+      h("span", { class: "meta", text: `A revisão ${l.revisao || "anterior"} fica guardada no Drive da obra e aparece no histórico da lista.` }), msg)); }
+// mudanças da última revisão, itens que o técnico ainda precisa conferir, sobras e histórico
+function infoRevisao(l) {
+  const out = [], m = l.mudancas || {}, mi = m.itens || {}, pend = l.revPend || [], so = l.sobras || {}, hist = l.revisoes || [];
+  if (m.rev) { const n = t => Object.values(mi).filter(x => x.t === t).length;
+    out.push(h("div", { class: "notice " + (pend.length ? "warn" : ""), text: `Revisão ${m.rev} (antes ${m.de || "?"}) enviada em ${dataHora(m.em)} por ${m.por || ""}: ${n("novo")} novo(s), ${n("alterado")} alterado(s), ${n("retirado")} retirado(s). ` +
+      (pend.length ? `${pend.length} item(ns) aguardando o técnico conferir: ${pend.join(", ")}.` : l.revConferidaEm ? `Conferida pelo técnico em ${dataHora(l.revConferidaEm)}.` : "") })); }
+  const ks = Object.keys(so);
+  if (ks.length) { const salvarDest = async (k, d) => { try { await api({ acao: "supDestinoSobra", uid: l.uid, n: k, destino: d }); await carregarCentral(); } catch (e) { toast(e.message); } };
+    out.push(h("b", { style: "font-size:13px", text: "Sobras: material que chegou a mais ou foi retirado na revisão" }),
+      ...ks.map(k => { const x = so[k];
+        return h("div", { class: "rev-linha" }, h("div", {}, h("b", { text: k.replace(/^R/, "") + ". " }), x.desc, h("div", { class: "meta", text: `sobra de ${fmtN(x.q)} ${x.un || ""} · ${x.motivo === "retirado" ? "item retirado na revisão" : "quantidade diminuiu na revisão"}` + (x.dest ? ` · guardada em ${dataHora(x.em)} (${x.por || ""})` : "") })),
+          h("div", { class: "rev-bts" }, h("button", { class: "ck-b rev-b", style: x.dest ? "background:var(--ok);color:#fff;border-color:var(--ok)" : "", onclick: () => salvarDest(k, x.dest ? "" : "guardar") }, x.dest ? "✓ Guardada" : "Marcar como guardada"))); })); }
+  if (hist.length) out.push(h("div", { class: "meta", text: "Revisões anteriores: " }, ...hist.slice().reverse().map((x, i) => h("span", {}, i ? " · " : "", x.pdf ? h("a", { href: "https://drive.google.com/file/d/" + x.pdf + "/view", target: "_blank", rel: "noopener", text: "rev. " + (x.rev || "?") }) : "rev. " + (x.rev || "?"), x.em ? " (" + dataHora(x.em).slice(0, 10) + ")" : ""))));
+  return out; }
 function pendenciasMateriais() { const out = [];
   for (const o of obras()) { if (encerrada(o)) continue;
     for (const l of (o.listas || [])) { if (!l.conferidoEm) continue; const conf = l.conferencia || {}, an = l.analise || {};
-      for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir") continue; const c = conf[i.n] || {}; if (c.s === "ok") continue; const d = an[i.n] || {}; if (d.d === "aceito") continue;
+      for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir" || (l.revPend || []).includes(i.n)) continue; const c = conf[i.n] || {}; if (c.s === "ok") continue; const d = an[i.n] || {}; if (d.d === "aceito") continue;
         const g = { status: "Pendente", parte: "ECTAS", prev: d.prev || "", obs: `Material faltando: previsto ${i.qtd} ${i.un || ""}` + (c.s === "parcial" ? `, chegaram ${c.rec}` : c.s === "zero" ? ", não veio" : ", sem conferir") + (d.d === "reposicao" ? " · reposição pedida" : " · aguardando decisão") + (c.obs ? " · " + c.obs : ""), fotos: [] };
         out.push({ o, it: { codigo: (l.tipo || "MAT") + "-" + i.n, item: i.desc, categoria: "Materiais · " + (l.titulo || l.arquivo) }, g, venc: !!(g.prev && g.prev < hoje()), mat: true }); } } }
   return out; }
@@ -1168,6 +1269,7 @@ function faltas() {
   for (const o of obras()) { if (encerrada(o)) continue;
     for (const l of (o.listas || [])) { if (!l.conferidoEm) continue; const conf = l.conferencia || {}, an = l.analise || {};
       for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir") continue;
+        if ((l.revPend || []).includes(i.n)) continue;   // item da revisão ainda não conferido pelo técnico: aparece em "Listas revisadas", não como falta
         const c = conf[i.n] || {}, d = an[i.n] || {};
         if (c.s === "ok") { if (d.d && d.d !== "aceito") out.push({ o, l, i, c, d, sit: "recebido", falta: 0 }); continue; }
         const rec = c.s === "parcial" ? numQ(c.rec) : 0;

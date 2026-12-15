@@ -477,10 +477,22 @@ const MAT_ROT = { ok: "chegou", parcial: "parcial", zero: "não veio" };
 const itensConferir = l => (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir");
 const numQtd = q => { const x = parseFloat(String(q || "").replace(",", ".")); return isNaN(x) ? 0 : x; };
 const fmtQ = x => String(+(+x).toFixed(2)).replace(".", ",");
+// revisão da lista: mudanças por item, itens reabertos para conferir e sobras
+const mudDe = (l, n) => ((l.mudancas || {}).itens || {})[n] || null;
+const pendRev = l => l.revPend || [];
+function etqRev(l, i) { const m = mudDe(l, i.n), r = (l.mudancas || {}).rev;
+  if (!m) return i.cor === "novo" ? h("span", { class: "etq etq-novo", text: "Novo" }) : i.cor === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : null;
+  return m.t === "novo" ? h("span", { class: "etq etq-novo", text: "Novo na R" + r }) : m.t === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : h("span", { class: "etq", style: "background:var(--bad);color:#fff", text: "Retirado na R" + r }); }
+function blocoSobra(l, i) { const x = (l.sobras || {})[i.n]; if (!x) return null;
+  return h("div", { class: "mat-dec espera", style: "margin-top:6px" }, h("b", { text: `Sobra de ${fmtQ(x.q)} ${x.un || ""}: separar e guardar` }),
+    x.dest ? h("span", { text: "Guardada" + (x.por ? " · " + x.por : "") }) : null); }
+function linhaRetirada(l, i) { const c = confDe(l, i.n), m = mudDe(l, i.n) || {}, q = numQtd(m.de || i.qtd), rec = !c.s ? 0 : c.s === "ok" ? q : c.s === "parcial" ? numQtd(c.rec) : 0;
+  return h("div", { class: "mat-linha", style: "opacity:.85" }, h("span", { class: "mat-box", style: "background:#C9D3DB;border-color:#C9D3DB;cursor:default" }, "–"),
+    h("div", { class: "it-txt" }, h("span", {}, etqRev(l, i), h("s", { text: i.desc })), h("span", { class: "meta", text: `${i.n.replace(/^R/, "")}. Cód. ${i.cod || "—"} · era ${m.de || i.qtd} ${i.un || ""}` + (rec ? ` · já chegaram ${fmtQ(rec)}` : "") }), blocoSobra(l, i))); }
 function marcarMat(l, n, patch) {
-  if (l.obra && enviado(obraView(l.obra))) { toast("Verificação concluída: a lista está travada."); return; }
+  if (l.obra && enviado(obraView(l.obra)) && !pendRev(l).includes(n)) { toast("Verificação concluída: a lista está travada."); return; }
   P.mat = P.mat || {}; const atual = confDe(l, n);
-  (P.mat[l.uid] = P.mat[l.uid] || {})[n] = { ...atual, ...patch }; salvarP(); render(); agendarSync(); }
+  (P.mat[l.uid] = P.mat[l.uid] || {})[n] = { ...atual, ...patch, rev: undefined }; salvarP(); render(); agendarSync(); }
 function faltandoDe(l) {
   return itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").map(i => { const c = confDe(l, i.n), prev = numQtd(i.qtd), rec = c.s === "parcial" ? numQtd(c.rec) : 0;
     return { i, rec, falta: Math.max(0, prev - rec), parcial: c.s === "parcial", zero: c.s === "zero", semConferir: !c.s }; }); }
@@ -490,7 +502,8 @@ function menuListas(o, listas) {
     h("span", { class: "meta", text: "Escolha a lista para conferir item a item, com o PDF ao lado." }))];
   for (const x of listas) {
     const v = itensConferir(x), ok = v.filter(i => confDe(x, i.n).s === "ok").length, sem = v.filter(i => !confDe(x, i.n).s).length, falt = v.length - ok - sem;
-    const st = !v.length ? ["p-na", "Sem itens"] : sem === v.length ? ["p-na", "Não iniciada"] : sem ? ["p-mob", "Em conferência"] : falt ? ["p-bad", falt + " faltando"] : ["p-ok", "Completa"];
+    const np = pendRev(x).length;
+    const st = np ? ["p-mob", `Revisada · ${np} a conferir`] : !v.length ? ["p-na", "Sem itens"] : sem === v.length ? ["p-na", "Não iniciada"] : sem ? ["p-mob", "Em conferência"] : falt ? ["p-bad", falt + " faltando"] : ["p-ok", "Completa"];
     out.push(h("button", { class: "card lista-menu", onclick: () => { UI.matLista = x.uid; UI.matFiltro = "todos"; UI.matVista = "lista"; render(); scrollTo(0, 0); } },
       h("div", { class: "row" }, h("div", { class: "grow", style: "text-align:left" }, h("b", { style: "font-size:16px", text: nomeLista(x) }),
           h("div", { class: "meta", text: [x.tipo, x.revisao ? "rev. " + x.revisao : "", v.length + " itens"].filter(Boolean).join(" · ") })),
@@ -504,7 +517,7 @@ function telaMateriais(o, listas) {
   if (!UI.matLista) return menuListas(o, listas);
   UI.matFiltro = UI.matFiltro || "todos";
   const trav = enviado(o);
-  const l = listas.find(x => x.uid === UI.matLista), vale = itensConferir(l), fora = (l.itens || []).length - vale.length;
+  const l = listas.find(x => x.uid === UI.matLista), vale = itensConferir(l), fora = (l.itens || []).filter(i => !/^R/.test(i.n)).length - vale.length;
   const ok = vale.filter(i => confDe(l, i.n).s === "ok").length, falt = vale.length - ok, env = (l.envios || []).slice(-1)[0];
   const zeroN = vale.filter(i => confDe(l, i.n).s === "zero").length, semN = vale.filter(i => !confDe(l, i.n).s).length;
   const out = [];
@@ -521,14 +534,19 @@ function telaMateriais(o, listas) {
   if (UI.matVista === "pdf") { out.push(visorPdf(l)); return out; }
   const decs = vale.filter(i => confDe(l, i.n).s !== "ok").map(i => ((l.analise || {})[i.n] || {}).d).filter(Boolean);
   const nRep = decs.filter(d => d === "reposicao").length, nEnv = decs.filter(d => d === "enviado").length;
-  if (trav) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: `Verificação concluída em ${dataHora(o.enviadoCampo)}: a lista fica só para leitura. Em cada item que faltou aparece a decisão do supervisor.` }));
+  const mud = (l.mudancas || {}).itens || {}, nMud = Object.keys(mud).length, pend = pendRev(l);
+  if (nMud) { const c = t => Object.values(mud).filter(x => x.t === t).length;
+    out.push(h("div", { class: "notice", text: `Lista atualizada para a revisão ${l.mudancas.rev}: ${c("novo")} novo(s), ${c("alterado")} alterado(s), ${c("retirado")} retirado(s).` + (pend.length ? ` Confira só o que mudou: ${pend.length} item(ns).` : "") })); }
+  if (trav) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: `Verificação concluída em ${dataHora(o.enviadoCampo)}: a lista fica só para leitura` + (pend.length ? `, menos os ${pend.length} item(ns) da revisão.` : ". Em cada item que faltou aparece a decisão do supervisor.") }));
   else if (nRep || nEnv) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: "O supervisor respondeu: " + [nRep ? `${nRep} item(ns) com reposição pedida` : "", nEnv ? `${nEnv} já enviado(s) à obra` : ""].filter(Boolean).join(" e ") + ". Quando chegar, marque ✓." }));
   if (env && !trav) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
   if (!trav) out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
-  out.push(h("div", { class: "chips" }, [["todos", "Todos"], ["sem", "A conferir " + semN], ["falt", "Faltando " + falt], ["ok", "Chegaram " + ok]].map(([k, t]) =>
+  const chaveRev = l.uid + "|" + (l.mudancas || {}).em; if (nMud && UI.matFiltroVisto !== chaveRev) { UI.matFiltroVisto = chaveRev; if (pend.length) UI.matFiltro = "mud"; }
+  out.push(h("div", { class: "chips" }, [["todos", "Todos " + vale.length], ...(nMud ? [["mud", "Mudou na revisão " + nMud]] : []), ["sem", "A conferir " + semN], ["falt", "Faltando " + falt], ["ok", "Chegaram " + ok]].map(([k, t]) =>
     h("button", { class: "chip", "aria-pressed": String(UI.matFiltro === k), onclick: () => { UI.matFiltro = k; render(); } }, t))));
   let lista = vale; if (UI.matFiltro === "sem") lista = vale.filter(i => !confDe(l, i.n).s); if (UI.matFiltro === "falt") lista = vale.filter(i => confDe(l, i.n).s !== "ok"); if (UI.matFiltro === "ok") lista = vale.filter(i => confDe(l, i.n).s === "ok");
-  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => linhaMat(l, i, trav)) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
+  if (UI.matFiltro === "mud") lista = (l.itens || []).filter(i => mudDe(l, i.n));
+  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => /^R/.test(i.n) || (mudDe(l, i.n) || {}).t === "retirado" ? linhaRetirada(l, i) : linhaMat(l, i, trav && !pend.includes(i.n))) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
   out.push(card);
   if (fora) out.push(h("p", { class: "meta", style: "margin:0", text: `${fora} item(ns) fora da conferência: excluído(s) ou a definir pela engenharia.` }));
   if (!trav) out.push(h("button", { class: "btn wa", style: "min-height:52px", disabled: UI.enviandoMat ? true : null, onclick: () => folhaEnvioMat(l) },
@@ -537,7 +555,7 @@ function telaMateriais(o, listas) {
 function linhaMat(l, i, trav) {
   if (trav) return linhaMatTravada(l, i);
   const c = confDe(l, i.n), s = c.s || "", prev = numQtd(i.qtd), rec = s === "parcial" ? numQtd(c.rec) : 0, chave = "parc|" + l.uid + "|" + i.n, aberto = s === "parcial" && UI.abertos.has(chave);
-  const etq = i.cor === "novo" ? h("span", { class: "etq etq-novo", text: "Novo" }) : i.cor === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : null;
+  const etq = etqRev(l, i), m = mudDe(l, i.n);
   const box = h("button", { class: "mat-box mat-" + (s || "nada"), "aria-label": "Chegou completo", "aria-pressed": String(s === "ok"),
     onclick: () => { UI.abertos.delete(chave); marcarMat(l, i.n, s === "ok" ? { s: "", rec: "" } : { s: "ok", rec: "" }); } }, s === "ok" ? "✓" : s === "parcial" ? "½" : s === "zero" ? "✕" : "");
   const zero = s === "ok" ? null : h("button", { class: "mat-zero" + (s === "zero" ? " on" : ""), "aria-pressed": String(s === "zero"),
@@ -548,8 +566,10 @@ function linhaMat(l, i, trav) {
   const dec = (l.analise || {})[i.n] || {};
   const sitTxt = s === "ok" ? "" : dec.d === "reposicao" ? "Reposição pedida" + (dec.prev ? " · até " + fmt(dec.prev) : "") : dec.d === "enviado" ? "Enviado à obra" + (dec.envio ? " · " + fmt(dec.envio) : "") : dec.d === "aceito" ? "Supervisor: não precisa repor" : "";
   const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
-    h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : "")].filter(Boolean).join(" · ") }),
-    sitTxt ? h("span", {}, h("span", { class: "mat-sit " + dec.d, text: sitTxt })) : null);
+    h("span", { class: "meta" }, [i.n + ". Cód. " + (i.cod || "—"), i.fab].filter(Boolean).join(" · ") + " · ",
+      m && m.t === "alterado" ? h("b", { text: `${m.de} → ${m.para} ${i.un || ""}` }) : (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : ""),
+      c.rev ? ` · já chegaram ${fmtQ(rec)}, faltam ${fmtQ(prev - rec)} — confirme` : ""),
+    sitTxt ? h("span", {}, h("span", { class: "mat-sit " + dec.d, text: sitTxt })) : null, blocoSobra(l, i));
   if (aberto) txt.append(h("div", { class: "mat-parc" }, h("span", { class: "grow", text: "Chegaram" }),
     h("button", { class: "it-b", onclick: () => marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, rec - 1)) }) }, "−"),
     h("input", { type: "number", inputmode: "decimal", value: fmtQ(rec).replace(",", "."), style: "width:70px;text-align:center", onchange: e => { const r = numQtd(e.target.value); if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }),
@@ -564,11 +584,11 @@ function textoDecisao(dec) {
   return ""; }
 function linhaMatTravada(l, i) {
   const c = confDe(l, i.n), s = c.s || "", prev = numQtd(i.qtd), rec = s === "parcial" ? numQtd(c.rec) : 0, dec = (l.analise || {})[i.n] || {};
-  const etq = i.cor === "novo" ? h("span", { class: "etq etq-novo", text: "Novo" }) : i.cor === "alterado" ? h("span", { class: "etq etq-alt", text: "Alterado" }) : null;
+  const etq = etqRev(l, i), m = mudDe(l, i.n);
   const box = h("span", { class: "mat-box mat-" + (s || "nada"), style: "cursor:default", "aria-label": s === "ok" ? "Chegou" : "Faltou" }, s === "ok" ? "✓" : s === "parcial" ? "½" : s === "zero" ? "✕" : "");
   const conf = s === "ok" ? "Chegou completo" : s === "zero" ? "Não veio" : s === "parcial" ? `Chegou ${fmtQ(rec)} de ${i.qtd}` : "Sem conferir";
   const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
-    h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, (i.qtd || "") + " " + (i.un || "")].filter(Boolean).join(" · ") + " · " + conf }));
+    h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, m && m.t === "alterado" ? `${m.de} → ${m.para} ${i.un || ""}` : (i.qtd || "") + " " + (i.un || "")].filter(Boolean).join(" · ") + " · " + conf }), blocoSobra(l, i));
   if (s !== "ok") txt.append(dec.d
     ? h("div", { class: "mat-dec " + dec.d }, h("b", { text: "Decisão do supervisor: " + textoDecisao(dec) }),
         dec.obs ? h("span", { text: "Observação: " + dec.obs }) : null,
