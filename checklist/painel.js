@@ -635,7 +635,7 @@ async function pdfLiberacao(o, opc) {
   const rot = s => s === "Concluído" ? "Sim" : s === "Não aplicável" ? "N/A" : s ? "Não" : "—";
   const corResp = t => t === "Sim" ? [30, 123, 74] : t === "Não" ? [163, 18, 42] : [96, 96, 96];
   // data em que o item foi concluído; pendência ainda aberta aparece como "em aberto"
-  const concluidoEm = g => g.status === "Concluído" ? fmt(g.concl) : g.status === "Pendente" || g.status === "Em andamento" ? "em aberto" : "";
+  const concluidoEm = g => g.status === "Concluído" ? fmt(g.concl || (g.resol && String(g.resol.em || "").slice(0, 10)) || "") : g.status === "Pendente" || g.status === "Em andamento" ? "em aberto" : "";
   cab();
   // situação
   const comRess = aprovado && o.ressalva;
@@ -664,8 +664,8 @@ async function pdfLiberacao(o, opc) {
   for (const c of cats) { quebra(14); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...NAVY); doc.text(c, M, y); y += 4.5; doc.setTextColor(...TXT);
     // item que teve pendência (Não): prazo e data em que foi concluído (ou "em aberto")
     tabela([["Cód.", 15], ["Item", 80], ["Resp.", 13], ["Prazo", 17], ["Concluído em", 20], ["Observação", W - 2 * M - 145]], camposDoCampo().filter(i => i.categoria === c).map(it => { const g = reg(o, it.codigo);
-      const teveP = g.status === "Pendente" || g.status === "Em andamento" || !!g.parte;
-      return [it.codigo, it.item, rot(g.status), teveP ? fmt(g.prev) : "", teveP ? (g.status === "Concluído" && g.concl ? fmt(g.concl) : g.status === "Não aplicável" ? "" : "em aberto") : "",
+      const teveP = g.status === "Pendente" || g.status === "Em andamento" || !!g.parte || !!g.prev || !!(g.resol && g.resol.s) || /Resolvido/.test(g.obs || "");
+      return [it.codigo, it.item, rot(g.status), teveP ? fmt(g.prev) : "", teveP ? (g.status === "Concluído" ? fmt(g.concl || (g.resol && String(g.resol.em || "").slice(0, 10)) || String(g.em || "").slice(0, 10)) : g.status === "Não aplicável" ? "" : "em aberto") : "",
         [g.parte ? "Resolve: " + g.parte : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
   const lsPdf = (o.listas || []).filter(l => l.enviadaEm);
   if (lsPdf.length) { titulo("Listas de materiais (conferência do campo)");
