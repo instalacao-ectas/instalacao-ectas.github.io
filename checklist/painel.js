@@ -206,7 +206,8 @@ function telaObras() {
       (() => { const st = statusCampo(o); return h("td", {}, st.k === "bloq" ? h("span", { class: "meta", text: "—" }) : h("span", { class: "pill " + st.c, text: st.t })); })(),
       (() => { const fs = faltas().filter(f => f.o.id === o.id), nov = fs.filter(f => f.sit === "novo").length, and = fs.filter(f => ["reposicao", "enviado"].includes(f.sit)).length;
         const ls = (o.listas || []).filter(l => l.enviadaEm), conf = ls.some(l => l.conferidoEm);
-        const p = nov ? ["p-bad", nov + " faltando"] : and ? ["p-warn", and + " em reposição"] : !ls.length ? ["p-na", "sem lista"] : !conf ? ["p-mob", "no campo"] : ["p-ok", "completo"];
+        const ic = iconeMaterial(fs);
+        const p = ic ? [ic.c, ic.t] : !ls.length ? ["p-na", "sem lista"] : !conf ? ["p-mob", "no campo"] : ["p-ok", "completo"];
         return h("td", {}, h("span", { class: "pill " + p[0], style: "cursor:pointer", onclick: e => { if (nov || and) { e.stopPropagation(); UI.aba = "materiais"; UI.mfiltro = nov ? "novo" : "todos"; render(); } }, text: p[1] })); })(),
       h("td", { class: "n" }, pct(r.pct), h("span", { class: "mini" }, h("i", { style: "width:" + pct(r.pct) }))),
       h("td", { class: "n", text: r.pendMob, style: r.pendMob ? "color:var(--bad);font-weight:700" : "" }),
@@ -543,6 +544,27 @@ function pendencias() { const out = [];
       out.push({ o, it, g, venc: !!(g.prev && g.prev < hoje()) }); } }
   out.push(...pendenciasMateriais());
   return out.sort((a, b) => (a.g.prev || "9999").localeCompare(b.g.prev || "9999")); }
+// baixa da pendência na aba Pendências: resolvida (técnico com foto, ou supervisor) → aceitar ou devolver
+function celBaixa(p) {
+  if (p.mat) return h("td", { class: "meta", text: "na aba Materiais" });
+  const res = p.g.resol || null, k = p.o.id + "|" + p.it.codigo, aberto = UI.baixa === k, parar = e => e.stopPropagation();
+  const enviar = async (passo, obs) => { try { await api({ acao: "supBaixaPendencia", passo, obra: p.o.id, cod: p.it.codigo, obs }); UI.baixa = null;
+    toast(passo === "aceitar" ? "Resolução aceita: pendência fechada" : passo === "devolver" ? "Devolvida ao responsável" : "Marcada como resolvida"); await carregarCentral(); } catch (e) { toast(e.message); } };
+  const campoObs = (ph, passo, rot, cor) => { const i = h("input", { class: "busca", placeholder: ph, style: "padding:5px 8px;font-size:12.5px;min-width:180px", onclick: parar });
+    return h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-top:4px", onclick: parar }, i,
+      h("button", { class: "btn", style: `padding:5px 10px;font-size:12px;background:var(--${cor})`, onclick: () => { if (!i.value.trim()) { toast("Escreva a observação."); i.focus(); return; } enviar(passo, i.value.trim()); } }, rot),
+      h("button", { class: "more", onclick: () => { UI.baixa = null; render(); } }, "cancelar")); };
+  if (res && res.s === "resolvido") return h("td", { onclick: parar },
+    h("span", { class: "pill p-mob", text: "Resolvida · validar" }),
+    h("div", { class: "meta", text: `${res.por || ""} · ${dataHora(res.em)}` + (res.obs ? ` · ${res.obs}` : "") + (res.fotos && res.fotos.length ? ` · ${res.fotos.length} foto(s)` : "") }),
+    res.fotos && res.fotos.length ? miniFotos({ fotos: res.fotos.map(f => "d:" + f) }) : null,
+    aberto ? campoObs("O que falta para aceitar?", "devolver", "Devolver", "bad")
+      : h("div", { style: "display:flex;gap:6px;margin-top:4px" }, h("button", { class: "btn wa", style: "padding:5px 10px;font-size:12px", onclick: () => enviar("aceitar", "") }, "Aceitar resolução"),
+          h("button", { class: "btn sec", style: "padding:5px 10px;font-size:12px", onclick: () => { UI.baixa = k; render(); } }, "Devolver")));
+  return h("td", { onclick: parar },
+    res && res.s === "devolvida" ? h("div", {}, h("span", { class: "pill p-bad", text: "Devolvida" }), h("div", { class: "meta", text: `${res.valPor || ""}: ${res.valObs || ""}` })) : h("span", { class: "pill p-warn", text: "Aberta" }),
+    aberto ? campoObs("Como foi resolvido? (ex.: cliente concluiu, foto no WhatsApp)", "resolver", "Marcar resolvida", "ok")
+      : h("button", { class: "more", style: "display:block;margin-top:4px", onclick: () => { UI.baixa = k; render(); } }, "Marcar resolvida")); }
 function telaPendencias() {
   const todas = pendencias(), f = UI.pend || (UI.pend = { parte: "todas", venc: false, q: "" });
   const lista = todas.filter(p => (f.parte === "todas" || (f.parte === "sem" ? !p.g.parte : p.g.parte === f.parte)) && (!f.venc || p.venc)
@@ -554,7 +576,7 @@ function telaPendencias() {
     const wb = XLSX.utils.book_new(), w = XLSX.utils.aoa_to_sheet(A, { cellDates: true, dateNF: "dd/mm/yyyy" }); w["!cols"] = [12, 28, 22, 18, 9, 13, 48, 13, 11, 8, 48, 6].map(x => ({ wch: x }));
     XLSX.utils.book_append_sheet(wb, w, "PENDENCIAS"); XLSX.writeFile(wb, `Pendencias_ECTAS_${hoje()}.xlsx`, { cellDates: true }); };
   return h("div", { style: "display:flex;flex-direction:column;gap:12px" },
-    h("div", { class: "kpis" }, c(todas.length, "Pendências abertas"), c(todas.filter(p => p.venc).length, "Com prazo vencido", "bad"), c(cnt("Cliente"), "Do cliente", "warn"), c(cnt("ECTAS"), "Da ECTAS", "mob"), c(cnt("Terceiro"), "De terceiros"), c(cnt("sem"), "Sem responsável", "bad")),
+    h("div", { class: "kpis" }, c(todas.length, "Pendências abertas"), c(todas.filter(p => (p.g.resol || {}).s === "resolvido").length, "Resolvidas · validar", "mob"), c(todas.filter(p => p.venc).length, "Com prazo vencido", "bad"), c(cnt("Cliente"), "Do cliente", "warn"), c(cnt("ECTAS"), "Da ECTAS", "mob"), c(cnt("Terceiro"), "De terceiros"), c(cnt("sem"), "Sem responsável", "bad")),
     h("div", { class: "bar" },
       h("input", { class: "busca grow", id: "busca-pend", type: "search", placeholder: "Buscar obra, item, cliente ou técnico", value: f.q, style: "max-width:380px",
         oninput: e => { f.q = e.target.value; const pos = e.target.selectionStart; render(); const b = $("#busca-pend"); b.focus(); b.setSelectionRange(pos, pos); } }),
@@ -562,13 +584,13 @@ function telaPendencias() {
         h("button", { class: "chip", "aria-pressed": String(f.parte === k), onclick: () => { f.parte = k; render(); } }, t)),
         h("button", { class: "chip", "aria-pressed": String(f.venc), onclick: () => { f.venc = !f.venc; render(); } }, "Só vencidas")),
       h("button", { class: "btn sec", style: "padding:8px 12px;font-size:13px", onclick: exportarP }, "Exportar (Excel)")),
-    lista.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["Obra", "Item", "Quem resolve", "Prazo", "O que falta", "Fotos", "Técnico"].map((t, i) => h("th", { class: i === 3 || i === 5 ? "n" : "", text: t })))),
+    lista.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["Obra", "Item", "Quem resolve", "Prazo", "O que falta", "Fotos", "Técnico", "Baixa"].map((t, i) => h("th", { class: i === 3 || i === 5 ? "n" : "", text: t })))),
       h("tbody", {}, lista.map(p => h("tr", { class: "click", onclick: () => { UI.obra = p.o.id; render(); scrollTo(0, 0); } },
         h("td", {}, h("span", { class: "code", text: p.o.id }), h("div", { class: "meta", text: [p.o.nome, p.o.cliente].filter(Boolean).join(" · ") })),
         h("td", {}, h("b", { text: p.it.codigo + " " }), p.it.item, h("div", { class: "meta", text: p.it.categoria })),
         h("td", {}, p.g.parte ? h("span", { class: "pill " + (p.g.parte === "Cliente" ? "p-warn" : p.g.parte === "ECTAS" ? "p-mob" : "p-na"), text: p.g.parte }) : h("span", { class: "pill p-bad", text: "sem responsável" })),
         h("td", { class: "n", style: p.venc ? "color:var(--bad);font-weight:700" : "", text: p.g.prev ? fmt(p.g.prev) + (p.venc ? ` (${dias(hoje(), p.g.prev)}d)` : "") : "—" }),
-        h("td", { text: p.g.obs || "" }), h("td", { class: "n", text: (p.g.fotos || []).length || "" }), h("td", { text: p.o.tecnico || "" }))))))
+        h("td", { text: p.g.obs || "" }), h("td", { class: "n", text: (p.g.fotos || []).length || "" }), h("td", { text: p.o.tecnico || "" }), celBaixa(p))))))
       : h("p", { class: "vazio", text: todas.length ? "Nenhuma pendência neste filtro." : "Nenhuma pendência aberta. Os itens marcados como Não pelo técnico aparecem aqui." })); }
 
 /* campo para o supervisor digitar uma senha (de técnico ou de supervisor) */
@@ -1027,7 +1049,8 @@ function blocoMateriais(o) {
   const drop = h("label", { class: "drop", for: "mat-pdf" }, h("b", { text: "Anexar PDF da lista de materiais" }), h("br"), h("span", { class: "meta", text: "Modelo padrão da engenharia (LME, LMH). Pode anexar vários." }), inp);
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("on"); }); drop.addEventListener("dragleave", () => drop.classList.remove("on"));
   drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("on"); const f = [...e.dataTransfer.files].filter(x => /\.pdf$/i.test(x.name)); if (f.length) lerPdfs(o, f); });
-  const kids = [h("div", { class: "row" }, h("b", { text: "Listas de materiais" }), h("span", { class: "grow" }), h("span", { class: "meta", text: listas.length ? `${listas.filter(l => l.conferidoEm).length} de ${listas.length} conferidas pelo campo` : "nenhuma lista ainda" })), drop];
+  const icO = iconeMaterial(faltas().filter(f => f.o.id === o.id));
+  const kids = [h("div", { class: "row" }, h("b", { text: "Listas de materiais" }), icO ? h("span", { class: "pill " + icO.c, style: "margin-left:8px", text: icO.t }) : null, h("span", { class: "grow" }), h("span", { class: "meta", text: listas.length ? `${listas.filter(l => l.conferidoEm).length} de ${listas.length} conferidas pelo campo` : "nenhuma lista ainda" })), drop];
   rasc.forEach((r, k) => kids.push(revisaoRascunho(o, r, k)));
   listas.forEach(l => kids.push(cartaoLista(o, l)));
   return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px" }, ...kids); }
@@ -1056,7 +1079,8 @@ function cartaoLista(o, l) {
   const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), conf = l.conferencia || {}, an = l.analise || {};
   const okN = i => (conf[i.n] || {}).s === "ok";
   const div = l.conferidoEm ? vale.filter(i => !okN(i)) : [], feitos = vale.filter(okN).length, env = l.envios || [];
-  const st = l.conferidoEm ? (div.length ? { t: `${div.length} faltando · ${feitos}/${vale.length} chegaram`, c: "p-bad" } : { t: "Material completo", c: "p-ok" })
+  const icL = iconeMaterial(faltas().filter(f => f.l.uid === l.uid));
+  const st = l.conferidoEm ? (div.length ? (icL ? { t: icL.t + ` · ${feitos}/${vale.length} chegaram`, c: icL.c } : { t: `${div.length} faltando · ${feitos}/${vale.length} chegaram`, c: "p-bad" }) : { t: "Material completo", c: "p-ok" })
     : l.enviadaEm ? { t: `No campo · ${feitos}/${vale.length}`, c: "p-mob" } : { t: "Não enviada", c: "p-warn" };
   const chave = "lista|" + l.uid, aberto = UI.listaAberta === chave;
   const decidir = async (n, d, extra) => { try { await api({ acao: "supDecidirMaterial", uid: l.uid, n, decisao: d, ...(extra || {}) }); await carregarCentral(); } catch (e) { toast(e.message); } };
@@ -1337,6 +1361,11 @@ function faltas() {
   return out; }
 const chaveF = f => f.l.uid + "|" + f.i.n;
 const abertas = () => faltas().filter(f => ["novo", "reposicao", "enviado"].includes(f.sit));
+// ícone da situação do material faltante de uma obra (ou de uma lista): a analisar → analisado → concluído
+function iconeMaterial(fs) {
+  if (!fs.length) return null;
+  const nov = fs.filter(f => f.sit === "novo").length, and = fs.filter(f => ["reposicao", "enviado"].includes(f.sit)).length;
+  return nov ? { c: "p-bad", t: `● ${nov} a analisar`, k: "novo" } : and ? { c: "p-mob", t: `✓ Analisado · ${and} em reposição`, k: "and" } : { c: "p-ok", t: "✓ Pendências de material concluídas", k: "ok" }; }
 const descSit = f => f.sit === "reposicao" ? "Reposição pedida" + (f.d.prev ? " · até " + fmt(f.d.prev) : "") + (f.d.sr ? " · " + f.d.sr : "")
   : f.sit === "enviado" ? "Enviado à obra" + (f.d.envio ? " · " + fmt(f.d.envio) : "") : f.sit === "realizada" ? "Reposição realizada" + (f.d.real ? " · " + fmt(f.d.real) : "") + (f.d.sr ? " · " + f.d.sr : "") : SIT[f.sit][0];
 const motivoF = f => f.c.s === "zero" ? "não veio" : f.c.s === "parcial" ? `parcial (chegaram ${fmtN(numQ(f.c.rec))} de ${f.i.qtd})` : f.sit === "recebido" ? "chegou" : "sem conferir";

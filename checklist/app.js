@@ -366,7 +366,7 @@ function telaVerificacao(o) {
     h("div", { class: "prog" }, h("i", { style: `width:${Math.round(r.resp / (r.total || 1) * 100)}%` })),
     h("div", { class: "meta", text: `${r.resp} de ${r.total} conferidos` + (r.nao ? ` · ${r.nao} com problema` : "") + (r.na ? ` · ${r.na} não se aplica` : "") }),
     enviado(o) ? null : h("p", { class: "meta", style: "margin:0", text: "Feita uma vez, ao terminar a instalação. Tudo certo numa parte: um toque em “Tudo conforme”. Marque só o item com problema (!) ou que não se aplica a esta obra (N/A)." })));
-  out.push(...blocoPendCliente(o));
+  out.push(...blocoPendCliente(o), ...blocoBaixas(o));
   const numero = {}; let n = 0; for (const it of cats.flatMap(c => its.filter(i => i.categoria === c))) numero[it.codigo] = ++n;
   for (const c of cats) {
     const ci = its.filter(i => i.categoria === c), feitos = ci.filter(i => resposta(reg(o, i.codigo))).length;
@@ -411,7 +411,7 @@ function gruposPendCliente(o) { const g = {};
 const pendClienteSemResposta = o => pendCliente(o).filter(it => !((reg(o, it.codigo) || {}).campo || {}).s);
 function blocoPendCliente(o) {
   const gs = gruposPendCliente(o); if (!gs.length) return [];
-  const resp = async (gr, cumpriu, obs) => { try { await api({ acao: "confirmarCliente", obra: o.id, cods: gr.its.map(i => i.codigo), cumpriu, obs }); toast(cumpriu ? "Pendência resolvida" : "Supervisor avisado"); await sincronizar(); } catch (e) { toast(e.message); } };
+  const resp = async (gr, cumpriu, obs) => { try { if (document.activeElement) document.activeElement.blur(); await api({ acao: "confirmarCliente", obra: o.id, cods: gr.its.map(i => i.codigo), cumpriu, obs }); toast(cumpriu ? "Pendência resolvida" : "Supervisor avisado"); await sincronizar(); } catch (e) { toast(e.message); } };
   return [h("section", { class: "card", style: "display:flex;flex-direction:column;gap:10px;border:2px solid var(--warn)" },
     h("b", { style: "font-size:16px", text: "Conferir na chegada: pendências do cliente" }),
     h("span", { class: "meta", text: "A obra foi liberada com estes itens ainda por conta do cliente. Confira na obra se ele cumpriu." }),
@@ -426,6 +426,32 @@ function blocoPendCliente(o) {
                 h("button", { class: "btn", style: "flex:1;background:var(--bad)", onclick: () => { if (!obs.value.trim()) { toast("Descreva o que encontrou."); obs.focus(); return; } resp(gr, false, obs.value.trim()); } }, "Enviar ao supervisor")))
           : h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn wa", style: "flex:1", onclick: () => resp(gr, true, "") }, "✓ Cliente cumpriu"),
               h("button", { class: "btn sec", style: "flex:1;color:var(--bad)", onclick: () => { UI.abertos.add(chave); render(); } }, "✗ Ainda não"))); }))]; }
+// depois da verificação concluída: pendências da obra (itens com problema). O técnico dá baixa com foto; o supervisor valida.
+function blocoBaixas(o) {
+  if (!enviado(o)) return [];
+  const its = itensCampo(o).filter(it => ["Pendente", "Em andamento"].includes(reg(o, it.codigo).status));
+  if (!its.length) return [];
+  return [h("section", { class: "card", style: "display:flex;flex-direction:column;gap:10px;border:2px solid var(--bad)" },
+    h("b", { style: "font-size:16px", text: `Pendências da obra · ${its.length}` }),
+    h("span", { class: "meta", text: "Quando a pendência for resolvida, dê baixa com a foto do serviço. O supervisor confere e fecha." }),
+    ...its.map(it => { const g = reg(o, it.codigo), res = g.resol || null, chave = "bx|" + o.id + "|" + it.codigo, abre = UI.abertos.has(chave);
+      const venc = g.prev && g.prev < new Date().toISOString().slice(0, 10);
+      const topo = [h("b", { text: it.item }), h("span", { class: "meta", text: [it.codigo, g.parte ? "resolve: " + g.parte : "", g.prev ? "prazo " + fmt(g.prev) + (venc ? " (vencido)" : "") : "", g.obs].filter(Boolean).join(" · ") })];
+      if (res && res.s === "resolvido") return h("div", { style: "display:flex;flex-direction:column;gap:4px;padding-top:8px;border-top:1px solid var(--line)" }, ...topo,
+        h("div", { class: "mat-dec enviado" }, h("b", { text: "Baixa enviada: aguardando o supervisor validar" }), h("span", { class: "meta", text: (res.por || "") + " · " + dataHora(res.em) + (res.obs ? " · " + res.obs : "") })));
+      const obs = h("textarea", { placeholder: "Como foi resolvido? (opcional)", style: "min-height:52px" }), prev = h("div", { class: "meta", text: "Nenhuma foto ainda" }); let foto = null;
+      const fi = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, onchange: async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+        try { foto = await reduzir(f, o, it); prev.replaceChildren(h("img", { src: foto, style: "max-width:140px;border-radius:8px" })); } catch (err) { toast("Não foi possível ler a foto."); } } });
+      const enviar = async bt => { if (!foto) { toast("Tire a foto do serviço resolvido."); return; } bt.disabled = true; bt.textContent = "Enviando…";
+        try { const r = await api({ acao: "foto", obra: o.id, item: it.codigo, b64: foto.split(",")[1] });
+          await api({ acao: "resolverPendencia", obra: o.id, cod: it.codigo, obs: obs.value.trim(), fotos: ["d:" + r.id] }); UI.abertos.delete(chave); const g0 = reg(o, it.codigo); g0.resol = { s: "resolvido", em: new Date().toISOString(), por: C.autor || "", obs: obs.value.trim() }; if (document.activeElement) document.activeElement.blur(); render(); toast("Baixa enviada ao supervisor"); sincronizar(); }
+        catch (e) { toast(e.message && !/fetch/i.test(e.message) ? e.message : "Sem conexão. Tente de novo quando tiver sinal."); bt.disabled = false; bt.textContent = "Enviar baixa"; } };
+      return h("div", { style: "display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--line)" }, ...topo,
+        res && res.s === "devolvida" ? h("div", { class: "mat-dec espera" }, h("b", { text: "Supervisor devolveu a baixa" }), h("span", { text: res.valObs || "" })) : null,
+        abre ? h("div", { style: "display:flex;flex-direction:column;gap:8px" }, h("label", { class: "btn sec" }, "📷 Foto do serviço resolvido", fi), prev, obs,
+            h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn sec", onclick: () => { UI.abertos.delete(chave); render(); } }, "Voltar"),
+              (() => { const b = h("button", { class: "btn wa", style: "flex:1" }, "Enviar baixa"); b.onclick = () => enviar(b); return b; })()))
+          : h("button", { class: "btn wa", onclick: () => { UI.abertos.add(chave); render(); } }, "✓ Resolvido: dar baixa")); }))]; }
 // listas enviadas ao campo com itens ainda sem conferir (no celular ou na central)
 function listasSemConferir(o) { return (o.listas || []).filter(l => l.enviadaEm).map(l => ({ l, n: faltandoDe(l).filter(x => x.semConferir).length })).filter(x => x.n); }
 // etapa 1 da conclusão: resumo, responsável do cliente e assinatura (opcional), confirmação
