@@ -360,11 +360,30 @@ async function salvarResposta(o, cod, patch) {
   o.checklist = { ...(o.checklist || {}), [cod]: dados }; D.obras[o.id] = o; gravar("supt-dados", D);
   const p = planejamento(o);
   if (p.completo && !antes && !p.liberada) toast("Planejamento e itens do cliente confirmados. Agora clique em “Enviar autorização para o campo”.");
-  if (!p.completo && p.liberada) toast("Atenção: a obra já está autorizada para o campo. Se algo mudou, cancele a autorização.");
+  if (!p.completo && p.liberada && !o.liberadoComPend) toast("Atenção: a obra já está autorizada para o campo. Se algo mudou, cancele a autorização.");
   renderDepois();
   if (CENTRAL.url) enfileirar([{ obra: o.id, cod, dados }]); }
+// itens do cliente ainda em Não
+const pendsCliente = o => itensCliente().filter(it => ["Pendente", "Em andamento"].includes(reg(o, it.codigo).status));
+// enviar ao campo com pendência do cliente: planejamento completo e cada Não do cliente com o que falta e prazo até a mobilização
+function podeComPendencia(o, p) {
+  if (p.completo || p.liberada) return null;
+  const mob = mobPrev(o); if (!mob) return null;
+  if (!itensPlanejamento().every(it => PLAN_OK.includes(reg(o, it.codigo).status))) return null;
+  const falt = itensCliente().filter(ehMob).filter(it => !PLAN_OK.includes(reg(o, it.codigo).status));
+  if (!falt.length) return null;
+  const ok = falt.every(it => { const g = reg(o, it.codigo); return ["Pendente", "Em andamento"].includes(g.status) && String(g.obs || "").trim() && g.prev && g.prev >= hoje() && g.prev <= mob; });
+  return ok ? falt : null; }
+function botaoComPendencia(o, p) {
+  const falt = podeComPendencia(o, p); if (!falt) return null;
+  return h("div", { style: "flex-basis:100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px" },
+    h("span", { class: "meta", style: "color:var(--ok);font-weight:700", text: "Os prazos do cliente vencem antes da mobilização: dá para enviar com a pendência. O técnico confere na chegada, e o checklist só fica completo com tudo resolvido." }),
+    h("button", { class: "btn", style: "background:var(--warn)", onclick: async () => {
+      if (!confirm(`Enviar ao campo com ${falt.length} pendência(s) do cliente?\n\n` + falt.map(it => `• ${it.codigo} ${it.item}`).join("\n") + "\n\nO técnico vai conferir na chegada se o cliente cumpriu.")) return;
+      const ok = await salvarObra({ id: o.id, liberadoCampo: new Date().toISOString(), liberadoComPend: falt.map(it => it.codigo).join(", ") }, "Autorização enviada com pendência do cliente");
+      if (ok) { UI.link = o.id; render(); } } }, "Enviar ao campo com pendência do cliente")); }
 async function autorizarCampo(o, sim) {
-  const ok = await salvarObra({ id: o.id, liberadoCampo: sim ? new Date().toISOString() : "" },
+  const ok = await salvarObra({ id: o.id, liberadoCampo: sim ? new Date().toISOString() : "", ...(sim ? {} : { liberadoComPend: "" }) },
     sim ? "Autorização enviada: checklist liberado para " + (o.tecnico || "o técnico") : "Autorização cancelada: o campo voltou a ficar bloqueado");
   if (ok && sim) { UI.link = o.id; render(); }   // sem a central, o técnico recebe a obra pelo link
 }
@@ -390,15 +409,19 @@ function blocoPlanejamento(o) {
   const secao = (titulo, sub, arr, rot) => arr.length ? [h("div", { class: "pl-sec" }, h("b", { text: titulo }), h("span", { class: "meta", text: sub }), h("span", { class: "grow" }), h("span", { class: "pill " + (okDe(arr) === arr.length ? "p-ok" : "p-warn"), text: `${okDe(arr)}/${arr.length}` })),
     ...[...new Set(arr.map(i => i.categoria))].flatMap(c => [rot.cod ? h("div", { class: "pl-cat", text: c }) : null, ...arr.filter(i => i.categoria === c).map(it => linha(it, rot))]).filter(Boolean)] : [];
   const linhasTodas = [...secao("Planejamento", "interno ECTAS", its, RP),
-    ...(p.liberada ? [] : secaoBlocos(o))];   // obra liberada ao técnico: a confirmação com o cliente sai da tela
+    ...(p.liberada ? (pendsCliente(o).length ? secaoBlocos(o, true) : []) : secaoBlocos(o))];   // obra liberada: a confirmação com o cliente sai da tela, menos as pendências que foram junto
   const rodape = p.liberada
-    ? h("div", { class: "pl-rodape ok" }, h("b", { text: "✓ Autorização enviada ao campo em " + new Date(o.liberadoCampo).toLocaleString("pt-BR") }),
+    ? h("div", { class: "pl-rodape ok" }, h("b", { text: "✓ Autorização enviada ao campo em " + new Date(o.liberadoCampo).toLocaleString("pt-BR") + (o.liberadoComPend ? " com pendência do cliente" : "") }),
+        pendsCliente(o).length ? h("span", { class: "meta", style: "color:var(--bad);font-weight:700", text: `${pendsCliente(o).length} item(ns) do cliente em aberto (${pendsCliente(o).map(i => i.codigo).join(", ")}): o técnico confere na chegada e o checklist só fica completo com todos resolvidos.` }) : null,
         h("span", { class: "meta", text: `${o.tecnico || "O técnico"} já pode preencher o checklist desta obra.` }),
         h("button", { class: "btn wa", onclick: () => compartilharLink(o) }, "Avisar o técnico"),
         h("button", { class: "more", onclick: () => autorizarCampo(o, false) }, "Cancelar autorização"))
     : h("div", { class: "pl-rodape" },
-        h("span", { class: "meta", text: p.completo ? "Planejamento e itens do cliente para a mobilização confirmados. Envie a autorização para liberar a equipe." : `Faltam ${p.total - p.ok} item(ns) de planejamento ou do cliente (etapa Mobilização) com Sim ou N/A para liberar o envio.` }),
-        h("button", { class: "btn wa", disabled: !p.completo || null, onclick: () => autorizarCampo(o, true) }, "Enviar autorização para o campo"));
+        p.completo ? h("span", { class: "meta", text: "Planejamento e itens do cliente para a mobilização confirmados. Envie a autorização para liberar a equipe." })
+          : h("div", { class: "meta", style: "display:flex;flex-direction:column;gap:2px" }, h("b", { style: "color:var(--bad)", text: "Para liberar o envio falta:" }),
+              ...faltasLiberacao(o).map(f => h("span", {}, "• " + f.t, f.ruim ? h("b", { style: "color:var(--bad)", text: " · depois da mobilização" }) : null))),
+        h("button", { class: "btn wa", disabled: !p.completo || null, onclick: () => autorizarCampo(o, true) }, "Enviar autorização para o campo"),
+        botaoComPendencia(o, p));
   return h("div", { class: "card ck", style: "border-color:" + (p.liberada ? "var(--ok)" : "var(--warn)") },
     h("div", { class: "row", style: "padding:10px 0" }, h("b", { text: "Supervisor: planejamento" }), h("span", { class: "grow" }),
       h("span", { class: "pill " + (p.liberada ? "p-ok" : p.completo ? "p-mob" : "p-warn"), text: p.liberada ? "Autorizado para o campo" : p.completo ? "Pronto para autorizar" : `${p.ok} de ${p.total} · campo bloqueado` })),
@@ -472,7 +495,7 @@ function condicoesEncerrar(o, naos, corrigidos) {
   const aceitos = naos.filter(i => reg(o, i.codigo).rev === "aceito"), pendFora = aceitos.filter(i => { const g = reg(o, i.codigo); return !g.parte || !g.prev || (mob && g.prev > mob); });
   return [
     { ok: !semAval.length, duro: true, t: "Todo item com Não avaliado (Aceitar ou Corrigir)", d: semAval.length ? "Falta avaliar: " + semAval.map(i => i.codigo).join(", ") : "" },
-    { ok: pl.completo, t: "Planejamento e itens do cliente confirmados", d: pl.completo ? "" : `${pl.ok} de ${pl.total} confirmados` },
+    { ok: pl.completo, duro: true, t: "Planejamento e itens do cliente confirmados (pendências do cliente resolvidas)", d: pl.completo ? "" : `${pl.ok} de ${pl.total} confirmados` + (pendsCliente(o).length ? " · pendências do cliente: " + pendsCliente(o).map(i => i.codigo).join(", ") : "") },
     { ok: !novos.length, t: "Nenhum material “A resolver”", d: novos.length ? `${novos.length} item(ns) sem decisão na aba Materiais` : "", ir: novos.length ? "materiais" : "" },
     { ok: !repFora.length, t: "Reposições com prazo até a mobilização" + (mob ? ` (${fmt(mob)})` : ""), d: repFora.length ? `${repFora.length} reposição(ões) sem prazo ou depois da mobilização` : "" },
     { ok: !pendFora.length, t: "Pendências aceitas com quem resolve e prazo até a mobilização", d: pendFora.length ? "Ver: " + pendFora.map(i => i.codigo).join(", ") : "" },
@@ -502,7 +525,7 @@ function blocoEncerrar(o, naos, corrigidos, marcados) {
       h("span", {}, c.t, c.d ? h("span", { class: "meta", text: " · " + c.d }) : null, c.ir ? h("button", { class: "more", style: "margin-left:6px", onclick: () => { UI.obra = null; UI.aba = "materiais"; UI.mfiltro = "novo"; render(); scrollTo(0, 0); } }, "resolver") : null)))),
     h("label", { class: "f" }, "Comentário", obs),
     !tudoOk && !duro ? h("label", { class: "f" }, "Motivo da ressalva", ress) : null,
-    duro ? h("p", { class: "meta", style: "margin:0", text: "Avalie todos os itens com Não para completar o checklist." }) : null, bt));
+    duro ? h("p", { class: "meta", style: "margin:0", text: "Resolva as condições obrigatórias (avaliar os itens com Não e resolver as pendências do cliente) para completar o checklist." }) : null, bt));
   return out; }
 async function encerrarChecklist(o, obs, ressalva) {
   await analisar(o, "Aprovado", obs, ressalva);
@@ -921,8 +944,39 @@ async function salvarVarias(o, lista) {   // lista: [[cod, patch]]
     o.checklist = { ...(o.checklist || {}), [cod]: dados }; mud.push({ obra: o.id, cod, dados }); }
   D.obras[o.id] = o; gravar("supt-dados", D); renderDepois();
   enfileirar(mud); }
-function secaoBlocos(o) {
-  const bls = blocosCliente(); if (!bls.length) return [];
+// prazo do cliente comparado com a mobilização prevista
+function avisoPrazoMob(o, prev) {
+  const mob = mobPrev(o), est = (t, c) => h("span", { class: "meta", style: `color:var(--${c});font-weight:800;font-size:11.5px;line-height:1.3`, text: t });
+  if (!prev) return est("Informe o prazo do cliente", "bad");
+  if (prev < hoje()) return est("⚠ Prazo vencido em " + fmt(prev), "bad");
+  if (!mob) return est("Sem data de mobilização para comparar", "muted");
+  if (prev > mob) return est(`⚠ Depois da mobilização (${fmt(mob).slice(0, 5)}): reagendar?`, "bad");
+  const d = Math.round((new Date(mob + "T12:00") - new Date(prev + "T12:00")) / 864e5);
+  return est(d ? `✓ ${d} dia(s) antes da mobilização (${fmt(mob).slice(0, 5)})` : `No dia da mobilização (${fmt(mob).slice(0, 5)})`, d ? "ok" : "warn"); }
+// cobrança do cliente: WhatsApp com a mensagem pronta e registro de quando e por quem foi cobrado
+function linhaCobranca(o, b, g0, fone) {
+  const cob = Array.isArray(g0.cob) ? g0.cob : [], falta = String(g0.obs || "").trim(), ult = cob[cob.length - 1];
+  const eu = (D.eu && D.eu.nome) || NOME || "Supervisor", contato = String(o.contato || "").split(/[(\-–]/)[0].trim();
+  const msg = `Olá${contato ? ", " + contato : ""}! Sobre a obra ${o.id}${o.nome ? " · " + o.nome : ""}: ainda falta ${b.nome}${falta ? ": " + falta : ""}.` +
+    (g0.prev ? ` O prazo combinado é ${fmt(g0.prev).slice(0, 5)}.` : "") + ` Pode me confirmar? Obrigado, ${eu.split(" ")[0]} – ECTAS`;
+  const registrar = () => salvarVarias(o, b.its.map(i => [i.codigo, { cob: [...(Array.isArray(reg(o, i.codigo).cob) ? reg(o, i.codigo).cob : []), { em: new Date().toISOString(), por: eu }] }]));
+  const bt = fone ? h("a", { class: "btn wa", style: "padding:6px 12px;font-size:12.5px;text-decoration:none" + (falta ? "" : ";opacity:.5;pointer-events:none"), href: "https://wa.me/" + fone + "?text=" + encodeURIComponent(msg), target: "_blank", rel: "noopener", onclick: registrar }, "📲 Cobrar cliente")
+    : h("button", { class: "btn sec", style: "padding:6px 12px;font-size:12.5px", disabled: !falta || null, onclick: async () => { try { await navigator.clipboard.writeText(msg); } catch (e) { } registrar(); toast("Obra sem telefone: a mensagem foi copiada para colar onde quiser."); } }, "📋 Copiar cobrança");
+  return h("div", { class: "row", style: "gap:10px;margin-top:6px;flex-wrap:wrap" }, bt,
+    h("span", { class: "meta", text: !falta ? "Descreva o que falta para cobrar" : cob.length ? `cobrado ${cob.length}× · última em ${dataHora(ult.em)} por ${ult.por || ""}` : "ainda não cobrado" })); }
+// o que ainda trava o envio da autorização ao campo, item a item
+function faltasLiberacao(o) {
+  const out = [], mob = mobPrev(o), vistos = new Set();
+  for (const it of itensPlanejamento()) { const g = reg(o, it.codigo); if (PLAN_OK.includes(g.status)) continue;
+    out.push({ t: `${it.item} (${it.codigo}): ` + (g.status === "Pendente" ? "ECTAS" + (g.prev ? " · prazo " + fmt(g.prev).slice(0, 5) : " · sem prazo") + (g.obs ? " · " + g.obs : "") : "sem resposta"), ruim: g.status === "Pendente" && g.prev && mob && g.prev > mob }); }
+  for (const b of blocosCliente()) { const its = b.its.filter(ehMob); if (!its.length) continue;
+    const pend = its.filter(i => !PLAN_OK.includes(reg(o, i.codigo).status)); if (!pend.length) continue;
+    const g = reg(o, pend[0].codigo), nao = pend.some(i => ["Pendente", "Em andamento"].includes(reg(o, i.codigo).status)); pend.forEach(i => vistos.add(i.codigo));
+    out.push({ t: `${b.nome} (${pend.map(i => i.codigo).join(", ")}): ` + (nao ? "cliente" + (g.prev ? " · prazo " + fmt(g.prev).slice(0, 5) : " · sem prazo") + (String(g.obs || "").trim() ? " · " + g.obs.trim() : " · falta descrever o que falta") : "sem resposta"),
+      ruim: nao && g.prev && mob && g.prev > mob }); }
+  return out; }
+function secaoBlocos(o, soPend) {
+  const bls = blocosCliente().filter(b => !soPend || estadoBloco(o, b).k === "pend"); if (!bls.length) return [];
   const ok = bls.filter(b => ["ok", "na"].includes(estadoBloco(o, b).k)).length;
   const pendentes = bls.filter(b => !["ok", "na"].includes(estadoBloco(o, b).k));
   const fone = String(o.telefone || "").replace(/\D/g, "").replace(/^(?!55)(\d{10,11})$/, "55$1");
@@ -934,14 +988,19 @@ function secaoBlocos(o) {
     return h("div", { class: "pl-linha", style: "grid-template-columns:1fr 150px 186px" },
       h("div", { class: "ck-txt" }, h("span", { class: "ck-item" }, h("b", { text: b.nome }), h("span", { class: "meta", text: " · " + b.its.map(i => i.codigo).join(", ") })),
         h("div", { class: "row", style: "gap:8px" }, h("span", { class: "pill " + e.c, text: e.t }),
-          h("input", { class: "busca", style: "padding:6px 10px;font-size:13px;flex:1;min-width:180px", placeholder: "Como foi confirmado (ligação, visita, fotos) / o que falta", value: g0.obs || "",
+          h("input", { class: "busca", style: "padding:6px 10px;font-size:13px;flex:1;min-width:180px" + (e.k === "pend" && !String(g0.obs || "").trim() ? ";border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)" : e.k === "pend" ? ";border-color:var(--bad)" : ""),
+            placeholder: e.k === "pend" ? "O que falta? (obrigatório no Não)" : "Como foi confirmado (ligação, visita, fotos)", value: g0.obs || "",
             onchange: ev => salvarVarias(o, b.its.map(i => [i.codigo, { obs: ev.target.value }])) }),
           b.its.length > 1 ? h("button", { class: "more", onclick: () => { UI.blAberto = aberto ? null : chave; render(); } }, aberto ? "Fechar itens" : "Ver itens") : null),
-        aberto ? h("div", { class: "meta", style: "display:flex;flex-direction:column;gap:2px;margin-top:4px" }, b.its.map(i => h("span", { text: `${i.codigo} ${i.item} · ${ROTULO[reg(o, i.codigo).status || ""] || ""}` }))) : null),
+        aberto ? h("div", { class: "meta", style: "display:flex;flex-direction:column;gap:2px;margin-top:4px" }, b.its.map(i => h("span", { text: `${i.codigo} ${i.item} · ${ROTULO[reg(o, i.codigo).status || ""] || ""}` }))) : null,
+        e.k === "pend" ? linhaCobranca(o, b, g0, fone) : null,
+        g0.campo && g0.campo.s ? h("div", { class: "notice " + (g0.campo.s === "sim" ? "ok" : "erro"), style: "margin-top:6px;padding:6px 10px", text: (g0.campo.s === "sim" ? "✓ Técnico na chegada: cliente cumpriu" : "✗ Técnico na chegada: cliente ainda não cumpriu") + (g0.campo.obs ? " · " + g0.campo.obs : "") + " · " + (g0.campo.por || "") + ", " + dataHora(g0.campo.em) })
+          : soPend && e.k === "pend" ? h("span", { class: "meta", style: "margin-top:4px", text: "Aguardando o técnico conferir na chegada" }) : null),
       h("label", { class: "pl-data" }, h("span", { text: e.k === "pend" ? "Prazo do cliente" : "Confirmado em" }),
-        h("input", { type: "date", value: (e.k === "pend" ? g0.prev : g0.concl) || "", onchange: ev => salvarVarias(o, b.its.map(i => [i.codigo, e.k === "pend" ? { prev: ev.target.value } : { concl: ev.target.value }])) })),
+        h("input", { type: "date", value: (e.k === "pend" ? g0.prev : g0.concl) || "", onchange: ev => salvarVarias(o, b.its.map(i => [i.codigo, e.k === "pend" ? { prev: ev.target.value } : { concl: ev.target.value }])) }),
+        e.k === "pend" ? avisoPrazoMob(o, g0.prev) : null),
       h("div", { class: "pl-bts" }, bt("Concluído", "Sim", "ok", "ok"), bt("Pendente", "Não", "bad", "pend"), bt("Não aplicável", "N/A", "na", "na"))); });
-  return [h("div", { class: "pl-sec" }, h("b", { text: "Confirmação com o cliente" }), h("span", { class: "meta", text: `${bls.length} blocos · por ligação, visita ou fotos` }), h("span", { class: "grow" }),
+  return [h("div", { class: "pl-sec" }, h("b", { text: soPend ? "Pendências do cliente" : "Confirmação com o cliente" }), h("span", { class: "meta", text: soPend ? "enviada ao campo com pendência · resolva todas para o checklist completo" : `${bls.length} blocos · por ligação, visita ou fotos` }), h("span", { class: "grow" }),
       fone && pendentes.length ? h("a", { class: "btn wa", style: "padding:7px 10px;font-size:12px", href: "https://wa.me/" + fone + "?text=" + encodeURIComponent(txtWa), target: "_blank", rel: "noopener" }, "Pedir fotos pelo WhatsApp") : null,
       h("span", { class: "pill " + (ok === bls.length ? "p-ok" : "p-warn"), text: `${ok}/${bls.length}` })), ...linhas]; }
 

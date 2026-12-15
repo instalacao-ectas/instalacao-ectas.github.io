@@ -366,6 +366,7 @@ function telaVerificacao(o) {
     h("div", { class: "prog" }, h("i", { style: `width:${Math.round(r.resp / (r.total || 1) * 100)}%` })),
     h("div", { class: "meta", text: `${r.resp} de ${r.total} conferidos` + (r.nao ? ` · ${r.nao} com problema` : "") + (r.na ? ` · ${r.na} não se aplica` : "") }),
     enviado(o) ? null : h("p", { class: "meta", style: "margin:0", text: "Feita uma vez, ao terminar a instalação. Tudo certo numa parte: um toque em “Tudo conforme”. Marque só o item com problema (!) ou que não se aplica a esta obra (N/A)." })));
+  out.push(...blocoPendCliente(o));
   const numero = {}; let n = 0; for (const it of cats.flatMap(c => its.filter(i => i.categoria === c))) numero[it.codigo] = ++n;
   for (const c of cats) {
     const ci = its.filter(i => i.categoria === c), feitos = ci.filter(i => resposta(reg(o, i.codigo))).length;
@@ -393,8 +394,8 @@ function rodapeEnvio(o, its, r, corr) {
   if (enviado(o)) return [];
   const vazios = its.filter(i => !resposta(reg(o, i.codigo))), incompletos = its.filter(i => faltaNoNao(reg(o, i.codigo)).length);
   const aCorrigir = corr ? its.filter(i => reg(o, i.codigo).rev === "corrigir") : [];
-  const semConf = listasSemConferir(o);
-  const bloqueio = aCorrigir.length ? `Corrija ${aCorrigir.length} item(ns) devolvido(s) pelo supervisor.` : vazios.length ? `Faltam ${vazios.length} ${vazios.length === 1 ? "item" : "itens"} para concluir.`
+  const semConf = listasSemConferir(o), pcli = pendClienteSemResposta(o);
+  const bloqueio = pcli.length ? `Confirme na chegada as pendências do cliente (${pcli.map(i => i.codigo).join(", ")}).` : aCorrigir.length ? `Corrija ${aCorrigir.length} item(ns) devolvido(s) pelo supervisor.` : vazios.length ? `Faltam ${vazios.length} ${vazios.length === 1 ? "item" : "itens"} para concluir.`
     : incompletos.length ? `Complete o problema de ${incompletos.length} item(ns): quem resolve, prazo e foto.`
     : semConf.length ? `Confira as listas de material: ${semConf.reduce((a, x) => a + x.n, 0)} item(ns) sem conferir.` : "";
   const bt = h("button", { class: "btn wa", style: "min-height:52px", disabled: bloqueio || UI.enviando ? true : null }, UI.enviando ? "Concluindo…" : bloqueio || "Concluir verificação");
@@ -402,6 +403,29 @@ function rodapeEnvio(o, its, r, corr) {
   const out = [bt];
   if (semConf.length && !aCorrigir.length && !vazios.length && !incompletos.length) out.push(h("button", { class: "btn sec", onclick: () => { UI.abaObra = "mat"; UI.matLista = null; try { sessionStorage.setItem("ckt-aba-" + o.id, "mat"); } catch (e) { } render(); scrollTo(0, 0); } }, "Ir para a conferência de material"));
   return out; }
+// obra autorizada com pendência do cliente: o técnico confere na chegada se o cliente cumpriu
+function pendCliente(o) { return itensAtivos(o).filter(it => quemConfere(it) === "Supervisor" && !ehPlanejamento(it) && ["Pendente", "Em andamento"].includes((reg(o, it.codigo) || {}).status)); }
+function gruposPendCliente(o) { const g = {};
+  for (const it of pendCliente(o)) { const r = reg(o, it.codigo) || {}, k = (r.obs || "") + "|" + (r.prev || ""); (g[k] = g[k] || { r, its: [] }).its.push(it); }
+  return Object.values(g); }
+const pendClienteSemResposta = o => pendCliente(o).filter(it => !((reg(o, it.codigo) || {}).campo || {}).s);
+function blocoPendCliente(o) {
+  const gs = gruposPendCliente(o); if (!gs.length) return [];
+  const resp = async (gr, cumpriu, obs) => { try { await api({ acao: "confirmarCliente", obra: o.id, cods: gr.its.map(i => i.codigo), cumpriu, obs }); toast(cumpriu ? "Pendência resolvida" : "Supervisor avisado"); await sincronizar(); } catch (e) { toast(e.message); } };
+  return [h("section", { class: "card", style: "display:flex;flex-direction:column;gap:10px;border:2px solid var(--warn)" },
+    h("b", { style: "font-size:16px", text: "Conferir na chegada: pendências do cliente" }),
+    h("span", { class: "meta", text: "A obra foi liberada com estes itens ainda por conta do cliente. Confira na obra se ele cumpriu." }),
+    ...gs.map(gr => { const r = gr.r, c = r.campo || {}, chave = "pc|" + o.id + "|" + gr.its[0].codigo, abre = UI.abertos.has(chave);
+      const obs = h("textarea", { placeholder: "O que você encontrou na obra? (obrigatório)", style: "min-height:56px" });
+      return h("div", { style: "display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--line)" },
+        h("b", { text: gr.its.map(i => i.item).join(" · ") }),
+        h("span", { class: "meta", text: gr.its.map(i => i.codigo).join(", ") + (r.obs ? " · falta: " + r.obs : "") + (r.prev ? " · prazo do cliente " + fmt(r.prev) : "") }),
+        c.s ? h("div", { class: "mat-dec " + (c.s === "sim" ? "aceito" : "espera") }, h("b", { text: c.s === "sim" ? "✓ Cliente cumpriu" : "✗ Cliente ainda não cumpriu: supervisor avisado" }), c.obs ? h("span", { text: c.obs }) : null, h("span", { class: "meta", text: (c.por || "") + " · " + dataHora(c.em) }))
+          : enviado(o) ? null : abre ? h("div", { style: "display:flex;flex-direction:column;gap:6px" }, obs,
+              h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn sec", onclick: () => { UI.abertos.delete(chave); render(); } }, "Voltar"),
+                h("button", { class: "btn", style: "flex:1;background:var(--bad)", onclick: () => { if (!obs.value.trim()) { toast("Descreva o que encontrou."); obs.focus(); return; } resp(gr, false, obs.value.trim()); } }, "Enviar ao supervisor")))
+          : h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn wa", style: "flex:1", onclick: () => resp(gr, true, "") }, "✓ Cliente cumpriu"),
+              h("button", { class: "btn sec", style: "flex:1;color:var(--bad)", onclick: () => { UI.abertos.add(chave); render(); } }, "✗ Ainda não"))); }))]; }
 // listas enviadas ao campo com itens ainda sem conferir (no celular ou na central)
 function listasSemConferir(o) { return (o.listas || []).filter(l => l.enviadaEm).map(l => ({ l, n: faltandoDe(l).filter(x => x.semConferir).length })).filter(x => x.n); }
 // etapa 1 da conclusão: resumo, responsável do cliente e assinatura (opcional), confirmação
