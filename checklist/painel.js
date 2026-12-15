@@ -195,6 +195,7 @@ function telaObras() {
       if (UI.filtro === "ativas") return !encerrada(o); if (UI.filtro === "naolib") return !encerrada(o) && r.lib.t === "NÃO LIBERADA";
       if (UI.filtro === "lib") return !encerrada(o) && r.lib.t === "LIBERADA"; if (UI.filtro === "mob") return r.lib.t === "MOBILIZADA";
       if (UI.filtro === "mat") return abertas().some(f => f.o.id === o.id);
+      if (UI.filtro === "concl") return o.situacao === "Instalação concluída";
       if (UI.filtro === "atras") return r.atras > 0; if (UI.filtro === "analisar") return statusCampo(o).k === "analisar"; return true; })
     .filter(({ o }) => !q || [o.id, o.nome, o.cliente, o.cidade, o.respEctas, o.tecnico].join(" ").toLowerCase().includes(q));
   const linhas = lista.map(({ o, r }) => { const falta = mobPrev(o) && !o.dataRealMob ? dias(mobPrev(o), hoje()) : null;
@@ -216,7 +217,7 @@ function telaObras() {
   return h("div", { style: "display:flex;flex-direction:column;gap:10px" },
     h("div", { class: "bar" }, h("input", { class: "busca grow", id: "busca", type: "search", placeholder: "Buscar obra, cliente, cidade ou responsável", value: UI.busca, style: "max-width:420px",
         oninput: e => { UI.busca = e.target.value; const pos = e.target.selectionStart; render(); const b = $("#busca"); b.focus(); b.setSelectionRange(pos, pos); } }),
-      h("div", { class: "chips" }, [["ativas", "Ativas"], ["mat", "Com material faltando " + new Set(abertas().map(f => f.o.id)).size], ["analisar", "Para analisar"], ["naolib", "Não liberadas"], ["lib", "Liberadas"], ["mob", "Mobilizadas"], ["atras", "Com atraso"], ["todas", "Todas"]].map(([k, t]) =>
+      h("div", { class: "chips" }, [["ativas", "Ativas"], ["mat", "Com material faltando " + new Set(abertas().map(f => f.o.id)).size], ["analisar", "Para analisar"], ["naolib", "Não liberadas"], ["lib", "Liberadas"], ["mob", "Mobilizadas"], ["atras", "Com atraso"], ["concl", "Concluídas " + obras().filter(o => o.situacao === "Instalação concluída").length], ["todas", "Todas"]].map(([k, t]) =>
         h("button", { class: "chip", "aria-pressed": String(UI.filtro === k), onclick: () => { UI.filtro = k; render(); } }, t)))),
     lista.length ? h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["ID", "Obra", "Técnico (campo)", "Mobilização", "Faltam", "Supervisor", "Checklist do campo", "Material", "Conferido", "Pend. mobil.", "Atrasados", "Liberação"].map((t, i) => h("th", { class: (i >= 3 && i <= 4) || (i >= 8 && i <= 10) ? "n" : "", text: t })))),
       h("tbody", {}, linhas))) : h("p", { class: "vazio", text: "Nenhuma obra neste filtro." }), blocoLixeira()); }
@@ -236,6 +237,34 @@ function blocoLixeira() {
         h("td", {}, ger ? h("button", { class: "btn sec", style: "padding:6px 12px;font-size:12px", onclick: async e => { e.target.disabled = true;
           try { await api({ acao: "supRestaurarObra", id: o.id }); toast("Obra " + o.id + " restaurada"); await carregarCentral(); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Restaurar") : null)))))) : null); }
 
+// linha do tempo da obra: tudo o que aconteceu, do cadastro à conclusão (também para obras concluídas)
+function blocoHistorico(o) {
+  const ev = [], add = (em, t, quem, tipo) => { if (em) ev.push({ em: String(em), t, quem: quem || "", tipo: tipo || "" }); };
+  add(o.liberadoCampo, "Autorização enviada ao campo" + (o.liberadoComPend ? " com pendência do cliente (" + o.liberadoComPend + ")" : ""), o.liberadoPor, "sup");
+  for (const l of (o.listas || [])) { const nm = l.titulo || l.arquivo || "Lista";
+    add(l.enviadaEm, `Lista enviada ao campo: ${nm}` + (l.revisao ? " (rev. " + l.revisao + ")" : ""), l.por, "mat");
+    for (const e of (l.envios || [])) add(e.em, `Conferência de material: ${nm} · ${e.falta} faltando` + (e.obs ? ` (“${e.obs}”)` : ""), e.por, "tec");
+    if ((l.mudancas || {}).rev) add(l.mudancas.em, `Revisão ${l.mudancas.rev} da lista ${nm}`, l.mudancas.por, "mat");
+    if (l.revConferidaEm) add(l.revConferidaEm, `Revisão da lista ${nm} conferida pelo técnico`, "", "tec");
+    for (const [n, d] of Object.entries(l.analise || {})) if (d && d.em) add(d.em, `Material item ${n}: ` + ({ reposicao: "reposição pedida", enviado: "enviado à obra", aceito: "aceito sem reposição", realizada: "reposição realizada" }[d.d] || d.d) + (d.sr ? " · " + d.sr : ""), d.por, "mat"); }
+  for (const [cod, g] of Object.entries(o.checklist || {})) {
+    if (g.campo && g.campo.em) add(g.campo.em, `${cod}: na chegada, cliente ${g.campo.s === "sim" ? "cumpriu" : "ainda não cumpriu"}`, g.campo.por, "tec");
+    if (g.resol && g.resol.em) add(g.resol.em, `${cod}: baixa da pendência enviada` + (g.resol.obs ? ` (“${g.resol.obs}”)` : ""), g.resol.por, "tec");
+    if (g.resol && g.resol.valEm) add(g.resol.valEm, `${cod}: resolução ${g.resol.s === "aceita" ? "aceita" : "devolvida"}`, g.resol.valPor, "sup");
+    if (Array.isArray(g.cob)) for (const c of g.cob) add(c.em, `${cod}: cliente cobrado pelo WhatsApp`, c.por, "sup"); }
+  add(o.enviadoCampo, "Verificação concluída pelo técnico", o.enviadoPor, "tec");
+  add(o.analiseEm, o.analise === "Aprovado" ? "Checklist completo" + (o.ressalva ? " com ressalva" : "") : o.analise === "Devolvido" ? "Checklist devolvido ao técnico" : "Análise", o.analisePor, "sup");
+  if (o.dataRealMob) add(o.dataRealMob + "T12:00:00", "Mobilização registrada", "", "sup");
+  add(o.concluidaEm, "Instalação concluída", o.concluidaPor, "ok");
+  if (!ev.length) return null;
+  ev.forEach(e => { e.t0 = new Date(e.em).getTime() || 0; }); ev.sort((a, b) => b.t0 - a.t0 || (b.tipo === "ok") - (a.tipo === "ok"));
+  const chave = "hist|" + o.id, aberto = UI.histAberto === chave, mostrar = aberto ? ev : ev.slice(0, 6);
+  const cor = { sup: "var(--azul)", tec: "var(--teal,#2BB3A8)", mat: "#E0A800", ok: "var(--ok)" };
+  return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
+    h("div", { class: "row" }, h("b", { text: "Histórico da obra" }), h("span", { class: "meta", text: `${ev.length} registro(s)` }), h("span", { class: "grow" }),
+      ev.length > 6 ? h("button", { class: "more", onclick: () => { UI.histAberto = aberto ? null : chave; render(); } }, aberto ? "Mostrar menos" : "Ver tudo") : null),
+    h("div", { class: "hist" }, mostrar.map(e => h("div", { class: "hist-l" }, h("i", { style: `background:${cor[e.tipo] || "var(--muted)"}` }),
+      h("span", { class: "meta", style: "min-width:118px", text: dataHora(e.em) }), h("span", { class: "grow", text: e.t }), e.quem ? h("span", { class: "meta", text: e.quem }) : null)))); }
 function telaObra(o) {
   const r = resumo(o); const cats = [...new Set(camposDoCampo().map(i => i.categoria))];
   const info = [["Técnico responsável (campo)", o.tecnico || "não definido"], ["Cliente", o.cliente], ["Cidade/UF", o.cidade], ["Modelo", o.modelo], ["Responsável ECTAS", o.respEctas], ["Contato do cliente", [o.contato, o.telefone].filter(Boolean).join(" · ")],
@@ -262,10 +291,12 @@ function telaObra(o) {
     h("div", { class: "row" },
       h("button", { class: "btn sec", onclick: () => { UI.form = o.id; render(); scrollTo(0, 0); } }, "Editar dados da obra"),
       o.dataRealMob ? null : h("button", { class: "btn sec", onclick: () => salvarObra({ id: o.id, dataRealMob: hoje(), situacao: "Mobilizada" }, "Mobilização registrada") }, "Registrar mobilização hoje")),
+    o.situacao === "Instalação concluída" ? h("div", { class: "notice ok", text: "✓ Instalação concluída" + (o.concluidaEm ? " em " + dataHora(o.concluidaEm) : "") + (o.concluidaPor ? " · " + o.concluidaPor : "") + ". Todo o histórico da obra continua aqui embaixo." }) : null,
     blocoAnalise(o),   // análise do checklist do campo vem antes do planejamento
     blocoPlanejamento(o),
     blocoLink(o),
     blocoMateriais(o),
+    blocoHistorico(o),
     h("div", { class: "card", style: "display:flex;flex-direction:column;gap:12px" },
       h("div", { class: "row" }, h("span", { class: "code", text: o.id }), h("span", { class: "pill " + r.lib.c, text: r.lib.t })),
       h("h2", { style: "margin:0;font-size:20px", text: o.nome || "" }),

@@ -284,3 +284,8 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .barra-sel .bs-ok{background:var(--ok,#1E7B4A);color:#fff;border-color:var(--ok,#1E7B4A)}
 .mat-dec.realizada{background:var(--ok-bg,#DDF3E6);color:#1E7B4A}
 .mat-sit.realizada{background:var(--ok-bg,#DDF3E6);color:#1E7B4A}
+/* histórico da obra */
+.hist{display:flex;flex-direction:column}
+.hist-l{display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.hist-l:last-child{border-bottom:none}
+.hist-l>i{width:9px;height:9px;border-radius:50%;flex:none}
