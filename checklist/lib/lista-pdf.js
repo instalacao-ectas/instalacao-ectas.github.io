@@ -60,7 +60,9 @@
   }
 
   // colunas a partir do cabeçalho da tabela (ITEM | PROSYST/CÓDIGO | DESCRIÇÃO | FABRICANTE / MARCA | REFERÊNCIA | QTDE ... | UN)
-  function acharCabecalho(linhas) {
+  // todos os cabeçalhos da página (uma página pode ter duas tabelas, ex.: itens e "Lista de tintas")
+  function acharCabecalhos(linhas) {
+    const out = [];
     for (let i = 0; i < linhas.length; i++) {
       const txt = linhas[i].itens.map(t => semAc(t.s));
       if (txt[0] === "ITEM" && txt.some(t => /^DESCRI/.test(t))) {
@@ -78,12 +80,15 @@
         }
         qt.sort((a, b) => a.cx - b.cx);
         if (qt.length === 1) cols.push({ k: "qtd", cx: qt[0].cx });
-        else qt.forEach(g => cols.push({ k: /ARREDOND/.test(g.t) ? "qtd" : /ORIGINAL/.test(g.t) ? "orig" : "qtd", cx: g.cx }));
+        else { const arr = qt.findIndex(g => /ARREDOND/.test(g.t)), iq = arr >= 0 ? arr : qt.length - 1;   // a arredondada vale; a outra é a original
+          qt.forEach((g, j) => cols.push({ k: j === iq ? "qtd" : "orig", cx: g.cx })); }
         cols.sort((a, b) => a.cx - b.cx);
-        return { y: Math.min(...viz.map(l => l.y)), cols };
+        const yTop = Math.max(...viz.map(l => l.y)), y = Math.min(...viz.map(l => l.y));
+        out.push({ y, yTop, cols });
+        while (i + 1 < linhas.length && linhas[i + 1].y >= y - 0.5) i++;
       }
     }
-    return null;
+    return out;
   }
   // células de uma linha: Nº do item e código à esquerda, a descrição (o primeiro texto com letras) e,
   // à direita dela, cada texto na coluna de centro mais próximo
@@ -91,7 +96,7 @@
     const cel = {}, add = (k, v) => { cel[k] = cel[k] ? cel[k] + " " + v : v; };
     const dir = cols.filter(c => !["n", "cod", "desc"].includes(c.k));
     let i = 0;
-    if (itens[i] && /^\d{1,4}$/.test(itens[i].s)) add("n", itens[i++].s);
+    if (itens[i] && /^(\d{1,4}|[A-Z])$/.test(itens[i].s)) add("n", itens[i++].s);
     if (cols.some(c => c.k === "cod") && itens[i] && /^\d{1,8}$/.test(itens[i].s)) add("cod", itens[i++].s);
     if (itens[i]) { const d = itens[i++]; add("desc", d.s);
       const lim = dir.length ? dir[0].cx - 30 : Infinity;   // continuação da descrição na mesma linha
@@ -128,19 +133,24 @@
             .sort((a, b) => b.x1 - a.x1)[0];
           if (q) legenda.push({ k, cor: q.cor });
         } }
-      const c = acharCabecalho(linhas); if (c) cab = c;
-      if (!cab) continue;
-      const corpo = linhas.filter(l => !c || l.y < c.y - 1);
-      for (const l of corpo) {
-        const cel = celulas(cab.cols, l.itens);
-        if (!cel.n || !/^\d{1,4}$/.test(cel.n.trim()) || !cel.desc) continue;
+      // cada linha usa o cabeçalho mais próximo acima dela; antes do primeiro cabeçalho da página, o da página anterior
+      const cabs = acharCabecalhos(linhas), cabAnterior = cab;
+      if (cabs.length) cab = cabs[cabs.length - 1];
+      for (const l of linhas) {
+        if (cabs.some(h => l.y >= h.y - 1 && l.y <= h.yTop + 1)) continue;   // a própria linha do cabeçalho
+        const acima = cabs.filter(h => h.y > l.y).sort((a, b) => a.y - b.y)[0], cb = acima || cabAnterior;
+        if (!cb) continue;
+        const cel = celulas(cb.cols, l.itens);
+        const letra = cel.n && /^[A-Z]$/.test(cel.n.trim());
+        if (!cel.n || !/^(\d{1,4}|[A-Z])$/.test(cel.n.trim()) || !cel.desc) continue;
+        if (letra && !(acima && acima !== cabs[0]) && !(cel.cod && /^\d{1,8}$/.test(cel.cod.trim()))) continue;   // letra só conta como item numa tabela de verdade
         if (cel.cod && !/^\d{1,8}$/.test(cel.cod.trim())) continue;
         const limpo = v => { v = String(v || "").trim(); return /^-+$/.test(v) ? "" : v; };
         const item = { n: cel.n.trim(), cod: limpo(cel.cod), desc: limpo(cel.desc), fab: limpo(cel.fab), ref: limpo(cel.ref),
           qtd: limpo(cel.qtd), orig: limpo(cel.orig), un: limpo(cel.un), pag: p, cor: "" };
         if (item.orig && item.qtd && item.orig === item.qtd) item.orig = "";
         // cor da linha: retângulo preenchido que cobre a linha na coluna da descrição
-        const dx = (cab.cols.find(x => x.k === "desc") || cab.cols[0]).cx;
+        const dx = (cb.cols.find(x => x.k === "desc") || cb.cols[0]).cx;
         const fundo = rets.filter(r => r.y0 - 1 <= l.y && r.y1 + 1 >= l.y + 3 && r.x0 <= dx && r.x1 >= dx && r.y1 - r.y0 < 40);
         for (const r of fundo) { const lg = legenda.find(g => g.cor.every((v, i) => Math.abs(v - r.cor[i]) <= 12)); if (lg) item.cor = lg.k; }
         if (!item.qtd) avisos.push({ n: item.n, msg: "sem quantidade" });
