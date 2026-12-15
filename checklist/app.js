@@ -587,7 +587,7 @@ function linhaMat(l, i, trav) {
     onclick: () => { if (s === "parcial") { aberto ? UI.abertos.delete(chave) : UI.abertos.add(chave); render(); } else { UI.abertos.add(chave); marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, Math.ceil(prev) - 1)) }); } } },
     s === "parcial" ? (aberto ? "fechar" : `${fmtQ(rec)}/${i.qtd}`) : s === "ok" ? "" : "parcial");
   const dec = (l.analise || {})[i.n] || {};
-  const sitTxt = s === "ok" ? "" : dec.d === "reposicao" ? "Reposição pedida" + (dec.prev ? " · até " + fmt(dec.prev) : "") : dec.d === "enviado" ? "Enviado à obra" + (dec.envio ? " · " + fmt(dec.envio) : "") : dec.d === "aceito" ? "Supervisor: não precisa repor" : "";
+  const sitTxt = s === "ok" ? "" : dec.d === "realizada" ? "Reposição realizada" + (dec.real ? " · " + fmt(dec.real) : "") : dec.d === "reposicao" ? "Reposição pedida" + (dec.prev ? " · até " + fmt(dec.prev) : "") : dec.d === "enviado" ? "Enviado à obra" + (dec.envio ? " · " + fmt(dec.envio) : "") : dec.d === "aceito" ? "Supervisor: não precisa repor" : "";
   const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
     h("span", { class: "meta" }, [i.n + ". Cód. " + (i.cod || "—"), i.fab].filter(Boolean).join(" · ") + " · ",
       m && m.t === "alterado" ? h("b", { text: `${m.de} → ${m.para} ${i.un || ""}` }) : (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : ""),
@@ -604,6 +604,7 @@ function textoDecisao(dec) {
   if (dec.d === "reposicao") return "Reposição pedida" + (dec.prev ? " · entrega até " + fmt(dec.prev) : "") + (dec.sr ? " · " + dec.sr : "");
   if (dec.d === "enviado") return "Enviado à obra" + (dec.envio ? " em " + fmt(dec.envio) : "");
   if (dec.d === "aceito") return "Aceito sem reposição";
+  if (dec.d === "realizada") return "Reposição realizada" + (dec.real ? " em " + fmt(dec.real) : "") + (dec.sr ? " · " + dec.sr : "");
   return ""; }
 function linhaMatTravada(l, i) {
   const c = confDe(l, i.n), s = c.s || "", prev = numQtd(i.qtd), rec = s === "parcial" ? numQtd(c.rec) : 0, dec = (l.analise || {})[i.n] || {};

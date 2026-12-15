@@ -281,3 +281,6 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 /* conferência de material já enviada ao supervisor */
 .env-ok{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border-radius:12px;background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok);font-size:14px}
 .env-ok b{font-size:15px}
+.barra-sel .bs-ok{background:var(--ok,#1E7B4A);color:#fff;border-color:var(--ok,#1E7B4A)}
+.mat-dec.realizada{background:var(--ok-bg,#DDF3E6);color:#1E7B4A}
+.mat-sit.realizada{background:var(--ok-bg,#DDF3E6);color:#1E7B4A}

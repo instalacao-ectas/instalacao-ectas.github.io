@@ -1317,7 +1317,7 @@ function renderDepois() { clearTimeout(timerRender); timerRender = setTimeout(re
 /* =====================================================================
    MATERIAL FALTANDO: destaque no painel, aba Materiais e PDF para compras
    ===================================================================== */
-const SIT = { novo: ["Novo", "p-bad"], reposicao: ["Reposição pedida", "p-warn"], enviado: ["Enviado à obra", "p-mob"], recebido: ["Recebido ✓", "p-ok"], aceito: ["Aceito sem reposição", "p-na"] };
+const SIT = { novo: ["Novo", "p-bad"], reposicao: ["Reposição pedida", "p-warn"], enviado: ["Enviado à obra", "p-mob"], recebido: ["Recebido ✓", "p-ok"], realizada: ["Reposição realizada ✓", "p-ok"], aceito: ["Aceito sem reposição", "p-na"] };
 const numQ = q => { const x = parseFloat(String(q == null ? "" : q).replace(",", ".")); return isNaN(x) ? 0 : x; };
 const fmtN = x => String(+(+x).toFixed(2)).replace(".", ",");
 const somaDiasSup = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -1330,14 +1330,15 @@ function faltas() {
       for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir") continue;
         if ((l.revPend || []).includes(i.n)) continue;   // item da revisão ainda não conferido pelo técnico: aparece em "Listas revisadas", não como falta
         const c = conf[i.n] || {}, d = an[i.n] || {};
-        if (c.s === "ok") { if (d.d && d.d !== "aceito") out.push({ o, l, i, c, d, sit: "recebido", falta: 0 }); continue; }
+        if (c.s === "ok") { if (d.d && d.d !== "aceito") out.push({ o, l, i, c, d, sit: d.d === "realizada" ? "realizada" : "recebido", falta: 0 }); continue; }
         const rec = c.s === "parcial" ? numQ(c.rec) : 0;
+        if (d.d === "realizada") { out.push({ o, l, i, c, d, sit: "realizada", falta: 0 }); continue; }
         out.push({ o, l, i, c, d, sit: d.d === "reposicao" ? "reposicao" : d.d === "enviado" ? "enviado" : d.d === "aceito" ? "aceito" : "novo", falta: Math.max(0, numQ(i.qtd) - rec) }); } } }
   return out; }
 const chaveF = f => f.l.uid + "|" + f.i.n;
 const abertas = () => faltas().filter(f => ["novo", "reposicao", "enviado"].includes(f.sit));
 const descSit = f => f.sit === "reposicao" ? "Reposição pedida" + (f.d.prev ? " · até " + fmt(f.d.prev) : "") + (f.d.sr ? " · " + f.d.sr : "")
-  : f.sit === "enviado" ? "Enviado à obra" + (f.d.envio ? " · " + fmt(f.d.envio) : "") : SIT[f.sit][0];
+  : f.sit === "enviado" ? "Enviado à obra" + (f.d.envio ? " · " + fmt(f.d.envio) : "") : f.sit === "realizada" ? "Reposição realizada" + (f.d.real ? " · " + fmt(f.d.real) : "") + (f.d.sr ? " · " + f.d.sr : "") : SIT[f.sit][0];
 const motivoF = f => f.c.s === "zero" ? "não veio" : f.c.s === "parcial" ? `parcial (chegaram ${fmtN(numQ(f.c.rec))} de ${f.i.qtd})` : f.sit === "recebido" ? "chegou" : "sem conferir";
 
 // 1) faixa vermelha no topo quando chega material faltando sem decisão
@@ -1355,7 +1356,7 @@ function faixaFaltas() {
 // 2) aba Materiais
 function telaMateriais() {
   const todas = faltas(); UI.mfiltro = UI.mfiltro || "novo"; UI.msel = UI.msel || new Set();
-  const grupos = { novo: ["novo"], reposicao: ["reposicao"], enviado: ["enviado"], resolvidos: ["recebido", "aceito"], todos: Object.keys(SIT) };
+  const grupos = { novo: ["novo"], reposicao: ["reposicao"], enviado: ["enviado"], resolvidos: ["recebido", "realizada", "aceito"], todos: Object.keys(SIT) };
   const cont = k => todas.filter(f => grupos[k].includes(f.sit)).length;
   const lista = todas.filter(f => grupos[UI.mfiltro].includes(f.sit));
   for (const k of [...UI.msel]) if (!lista.some(f => chaveF(f) === k)) UI.msel.delete(k);
@@ -1371,6 +1372,7 @@ function telaMateriais() {
     sel.length ? h("span", { class: "row", style: "gap:6px" }, h("span", { style: "font-size:12px", text: "Prazo" }), prazoIn,
       h("button", { class: "bs-1", onclick: () => acao("reposicao", { prev: prazoIn.value, obs: obsIn.value.trim() }) }, "Pedir reposição"),
       h("button", { onclick: () => acao("enviado", { envio: hoje(), obs: obsIn.value.trim() }) }, "Marcar como enviado"),
+      h("button", { class: "bs-ok", onclick: () => acao("realizada", { real: hoje(), obs: obsIn.value.trim() }) }, "Reposição realizada"),
       h("button", { onclick: () => acao("aceito", { obs: obsIn.value.trim() }) }, "Aceitar sem reposição"),
       h("button", { onclick: () => acao("") }, "Voltar para novo")) : null,
     sel.length ? h("div", { style: "flex-basis:100%;display:flex;gap:8px;align-items:center" }, h("span", { style: "font-size:12px", text: "Observação para o técnico" }), obsIn) : null);
