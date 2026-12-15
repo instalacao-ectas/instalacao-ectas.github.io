@@ -189,7 +189,7 @@ function telaObras() {
   if (!Object.keys(D.obras || {}).length) {
     return h("div", { class: "vazio" }, h("h2", { text: "Nenhuma obra cadastrada ainda" }),
       h("p", { text: "Toque em “+ Nova obra”. No cadastro você escolhe ou cadastra o responsável de campo, e a senha de acesso dele é gerada na hora." }),
-      h("button", { class: "btn", style: "margin:10px auto 0", onclick: () => { UI.form = "nova"; render(); } }, "+ Nova obra")); }
+      h("button", { class: "btn", style: "margin:10px auto 0", onclick: () => { UI.form = "nova"; render(); } }, "+ Nova obra"), blocoLixeira()); }
   const q = UI.busca.trim().toLowerCase();
   const lista = obras().map(o => ({ o, r: resumo(o) })).filter(({ o, r }) => {
       if (UI.filtro === "ativas") return !encerrada(o); if (UI.filtro === "naolib") return !encerrada(o) && r.lib.t === "NÃO LIBERADA";
@@ -234,8 +234,9 @@ function blocoLixeira() {
       h("tbody", {}, lx.map(o => h("tr", {}, h("td", {}, h("span", { class: "code", text: o.id })), h("td", { text: [o.nome, o.cliente].filter(Boolean).join(" · ") }),
         h("td", { text: o.excluidaEm ? new Date(o.excluidaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "" }),
         h("td", { text: o.excluidaPor || "" }), h("td", { text: restaM(o) + " dia(s)" }),
-        h("td", {}, ger ? h("button", { class: "btn sec", style: "padding:6px 12px;font-size:12px", onclick: async e => { e.target.disabled = true;
-          try { await api({ acao: "supRestaurarObra", id: o.id }); toast("Obra " + o.id + " restaurada"); await carregarCentral(); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Restaurar") : null)))))) : null); }
+        h("td", {}, ger ? (UI.excDef === o.id ? excluirDefinitivo(o, true) : h("div", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, h("button", { class: "btn sec", style: "padding:6px 12px;font-size:12px", onclick: async e => { e.target.disabled = true;
+          try { await api({ acao: "supRestaurarObra", id: o.id }); toast("Obra " + o.id + " restaurada"); await carregarCentral(); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Restaurar"),
+          h("button", { class: "more", style: "color:var(--bad)", onclick: () => { UI.excDef = o.id; render(); } }, "Excluir agora"))) : null)))))) : null); }
 
 // linha do tempo da obra: tudo o que aconteceu, do cadastro à conclusão (também para obras concluídas)
 function blocoHistorico(o) {
@@ -352,7 +353,21 @@ function telaForm(o) {
       (() => { const bt = h("button", { class: "btn sec", type: "button", style: "align-self:flex-start;color:var(--bad);border-color:var(--bad)" }, "Mandar para a lixeira");
         bt.onclick = async () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para mandar " + o.id + " para a lixeira"; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Mandar para a lixeira"; } }, 4000); return; }
           try { await api({ acao: "supExcluirObra", id: o.id }); toast("Obra " + o.id + " foi para a lixeira"); UI.form = null; UI.obra = null; await carregarCentral(); } catch (e) { UI.erro = e.message; render(); } };
-        return bt; })()) : null); }
+        return bt; })(),
+      excluirDefinitivo(o)) : null); }
+// exclusão permanente: só o gerente, digitando o ID da obra para confirmar (vale também para obra concluída ou na lixeira)
+function excluirDefinitivo(o, compacto) {
+  const msg = h("span", { class: "meta" });
+  const inp = h("input", { class: "busca", placeholder: `Digite ${o.id} para confirmar`, autocomplete: "off", style: "max-width:220px;padding:7px 10px;font-size:13px", onclick: e => e.stopPropagation() });
+  const bt = h("button", { class: "btn", type: "button", style: "background:var(--bad);padding:8px 14px;font-size:13px", disabled: true }, "Excluir permanentemente");
+  inp.oninput = () => { bt.disabled = inp.value.trim().toUpperCase() !== String(o.id).toUpperCase(); };
+  bt.onclick = async e => { e.stopPropagation(); bt.disabled = true; msg.textContent = "Excluindo…";
+    try { await api({ acao: "supExcluirDefinitivo", id: o.id, confirma: inp.value.trim() }); toast("Obra " + o.id + " excluída permanentemente"); UI.form = null; UI.obra = null; UI.excDef = null; await carregarCentral(); }
+    catch (err) { msg.textContent = err.message; bt.disabled = false; } };
+  return h("div", { style: "display:flex;flex-direction:column;gap:6px;" + (compacto ? "" : "margin-top:6px;padding-top:10px;border-top:1px dashed var(--bad)"), onclick: e => e.stopPropagation() },
+    compacto ? null : h("b", { style: "color:var(--bad);font-size:13.5px", text: "Excluir permanentemente" }),
+    h("p", { class: "meta", style: "margin:0", text: "Apaga agora a obra, todas as respostas do checklist, as listas de materiais e o histórico. A pasta de fotos e PDFs vai para a lixeira do Google Drive. Não dá para desfazer pelo painel." }),
+    h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" }, inp, bt, msg)); }
 
 async function salvarObra(d, aviso) {
   UI.erro = "";
