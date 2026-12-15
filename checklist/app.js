@@ -563,7 +563,7 @@ function telaMateriais(o, listas) {
     out.push(h("div", { class: "notice", text: `Lista atualizada para a revisão ${l.mudancas.rev}: ${c("novo")} novo(s), ${c("alterado")} alterado(s), ${c("retirado")} retirado(s).` + (pend.length ? ` Confira só o que mudou: ${pend.length} item(ns).` : "") })); }
   if (trav) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: `Verificação concluída em ${dataHora(o.enviadoCampo)}: a lista fica só para leitura` + (pend.length ? `, menos os ${pend.length} item(ns) da revisão.` : ". Em cada item que faltou aparece a decisão do supervisor.") }));
   else if (nRep || nEnv) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: "O supervisor respondeu: " + [nRep ? `${nRep} item(ns) com reposição pedida` : "", nEnv ? `${nEnv} já enviado(s) à obra` : ""].filter(Boolean).join(" e ") + ". Quando chegar, marque ✓." }));
-  if (env && !trav) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
+  if (env && !trav && !jaEnviado(l, env)) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
   if (!trav) out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
   const chaveRev = l.uid + "|" + (l.mudancas || {}).em; if (nMud && UI.matFiltroVisto !== chaveRev) { UI.matFiltroVisto = chaveRev; if (pend.length) UI.matFiltro = "mud"; }
   out.push(h("div", { class: "chips" }, [["todos", "Todos " + vale.length], ...(nMud ? [["mud", "Mudou na revisão " + nMud]] : []), ["sem", "A conferir " + semN], ["falt", "Faltando " + falt], ["ok", "Chegaram " + ok]].map(([k, t]) =>
@@ -573,8 +573,7 @@ function telaMateriais(o, listas) {
   const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => /^R/.test(i.n) || (mudDe(l, i.n) || {}).t === "retirado" ? linhaRetirada(l, i) : linhaMat(l, i, trav && !pend.includes(i.n))) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
   out.push(card);
   if (fora) out.push(h("p", { class: "meta", style: "margin:0", text: `${fora} item(ns) fora da conferência: excluído(s) ou a definir pela engenharia.` }));
-  if (!trav) out.push(h("button", { class: "btn wa", style: "min-height:52px", disabled: UI.enviandoMat ? true : null, onclick: () => folhaEnvioMat(l) },
-    UI.enviandoMat ? "Enviando…" : (env ? "Enviar atualização ao supervisor · " : "Enviar o que falta ao supervisor · ") + falt));
+  if (!trav) out.push(botaoEnvioMat(l, env, falt));
   return out; }
 function linhaMat(l, i, trav) {
   if (trav) return linhaMatTravada(l, i);
@@ -619,6 +618,32 @@ function linhaMatTravada(l, i) {
         h("span", { class: "meta", text: [dec.por, dec.em ? dataHora(dec.em) : ""].filter(Boolean).join(" · ") }))
     : h("div", { class: "mat-dec espera" }, h("b", { text: "Aguardando a decisão do supervisor" })));
   return h("div", { class: "mat-linha" + (s === "zero" ? " mat-l-zero" : "") }, box, txt); }
+// assinatura da conferência: muda quando o técnico marca algo. Igual à do último envio = nada novo para mandar
+const sigMat = l => JSON.stringify(itensConferir(l).map(i => { const c = confDe(l, i.n); return [i.n, c.s || "", c.s === "parcial" ? String(c.rec) : ""]; }));
+function jaEnviado(l, env) {
+  if (!env) return false;
+  const guardada = localStorage.getItem("ckt-envsig-" + l.uid);
+  if (guardada) return guardada === sigMat(l);
+  const f = faltandoDe(l);   // enviado de outro aparelho: compara os números do último envio
+  return env.falta === f.length && (env.zero === undefined || env.zero === f.filter(x => x.zero).length) && (env.sem === undefined || env.sem === f.filter(x => x.semConferir).length); }
+function botaoEnvioMat(l, env, falt) {
+  if (UI.enviandoMat) return h("button", { class: "btn wa", style: "min-height:52px", disabled: true }, "Enviando…");
+  if (jaEnviado(l, env)) return h("div", { class: "env-ok" },
+    h("b", { text: `✓ Enviado ao supervisor ${dataHora(env.em)}` }),
+    h("span", { text: (falt ? `${falt} item(ns) faltando` : "Material completo") + " · nada mudou desde o último envio. Não precisa enviar de novo." }),
+    h("span", { class: "meta", text: "Quando chegar material, marque o item: o botão de envio volta a aparecer." }));
+  return h("button", { class: "btn wa", style: "min-height:52px", onclick: () => folhaEnvioMat(l) },
+    (env ? "Enviar atualização ao supervisor · " : "Enviar o que falta ao supervisor · ") + falt); }
+function avisoEnviado(l, falt, obs) {
+  const fundo = h("div", { class: "mat-folha-fundo", onclick: e => { if (e.target === fundo) fundo.remove(); } },
+    h("div", { class: "mat-folha", style: "text-align:center;align-items:center" },
+      h("div", { style: "width:64px;height:64px;border-radius:50%;background:var(--ok);color:#fff;font-size:36px;font-weight:800;display:grid;place-items:center", text: "✓" }),
+      h("b", { style: "font-size:18px", text: "Enviado ao supervisor" }),
+      h("span", { text: `${nomeLista(l)} · ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` }),
+      h("span", { class: "meta", text: (falt ? `${falt} item(ns) faltando foram para o supervisor resolver.` : "Lista completa: o supervisor foi avisado.") + (obs ? ` Observação: “${obs}”.` : "") }),
+      h("span", { class: "meta", text: "Não precisa enviar de novo. Quando chegar material, marque o item e envie a atualização." }),
+      h("button", { class: "btn wa", style: "width:100%", onclick: () => fundo.remove() }, "OK")));
+  document.body.append(fundo); }
 function folhaEnvioMat(l) {
   const f = faltandoDe(l), vale = itensConferir(l);
   const obs = h("textarea", { placeholder: "Observação (opcional) · pode ditar pelo microfone do teclado", style: "min-height:60px" });
@@ -630,7 +655,10 @@ function folhaEnvioMat(l) {
       obs,
       h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn sec", style: "flex:0 0 auto", onclick: () => fundo.remove() }, "Voltar"),
         h("button", { class: "btn wa", style: "flex:1", onclick: async () => { fundo.remove(); UI.enviandoMat = true; render();
-          try { await sincronizar(); await api({ acao: "salvarConferencia", uid: l.uid, conferencia: (P.mat || {})[l.uid] || {}, enviar: true, obs: obs.value.trim() }); if (P.mat) delete P.mat[l.uid]; salvarP(); toast("Enviado ao supervisor"); await sincronizar(); }
+          try { await sincronizar(); const sig = sigMat(l), nf = faltandoDe(l).length;
+            await api({ acao: "salvarConferencia", uid: l.uid, conferencia: (P.mat || {})[l.uid] || {}, enviar: true, obs: obs.value.trim() }); if (P.mat) delete P.mat[l.uid]; salvarP();
+            try { localStorage.setItem("ckt-envsig-" + l.uid, sig); } catch (e) { }
+            await sincronizar(); avisoEnviado(l, nf, obs.value.trim()); }
           catch (e) { toast(e.message && !/fetch/i.test(e.message) ? e.message : "Sem conexão. A conferência fica guardada; envie de novo quando tiver sinal."); }
           finally { UI.enviandoMat = false; render(); } } }, "Enviar agora"))));
   document.body.append(fundo); }

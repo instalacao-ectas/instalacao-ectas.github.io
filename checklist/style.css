@@ -277,3 +277,7 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .mat-dec.enviado{background:#E6F4F1;color:#0B5E52}
 .mat-dec.espera{background:#FFF0C7;color:#8A5A00}
 .chip-num{display:inline-block;margin-left:6px;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--bad,#B3261E);color:#fff;font-size:12px;font-weight:800;line-height:18px;text-align:center}
+
+/* conferência de material já enviada ao supervisor */
+.env-ok{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border-radius:12px;background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok);font-size:14px}
+.env-ok b{font-size:15px}
