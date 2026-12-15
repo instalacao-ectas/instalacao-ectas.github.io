@@ -588,8 +588,12 @@ function telaPendencias() {
       h("tbody", {}, lista.map(p => h("tr", { class: "click", onclick: () => { UI.obra = p.o.id; render(); scrollTo(0, 0); } },
         h("td", {}, h("span", { class: "code", text: p.o.id }), h("div", { class: "meta", text: [p.o.nome, p.o.cliente].filter(Boolean).join(" · ") })),
         h("td", {}, h("b", { text: p.it.codigo + " " }), p.it.item, h("div", { class: "meta", text: p.it.categoria })),
-        h("td", {}, p.g.parte ? h("span", { class: "pill " + (p.g.parte === "Cliente" ? "p-warn" : p.g.parte === "ECTAS" ? "p-mob" : "p-na"), text: p.g.parte }) : h("span", { class: "pill p-bad", text: "sem responsável" })),
-        h("td", { class: "n", style: p.venc ? "color:var(--bad);font-weight:700" : "", text: p.g.prev ? fmt(p.g.prev) + (p.venc ? ` (${dias(hoje(), p.g.prev)}d)` : "") : "—" }),
+        h("td", {}, p.g.parte ? h("span", { class: "pill " + (p.g.parte === "Cliente" ? "p-warn" : p.g.parte === "ECTAS" ? "p-mob" : "p-na"), text: p.g.parte })
+          : p.mat ? h("span", { class: "pill p-bad", text: "sem responsável" })
+          : h("select", { style: "border:2px solid var(--bad);border-radius:8px;padding:4px 6px;font:inherit;font-size:12.5px", onclick: e => e.stopPropagation(), onchange: e => { if (e.target.value) salvarResposta(p.o, p.it.codigo, { parte: e.target.value }); } },
+              h("option", { value: "" }, "Quem resolve?"), ["Cliente", "ECTAS", "Terceiro"].map(x => h("option", { value: x }, x)))),
+        h("td", { class: "n", style: p.venc ? "color:var(--bad);font-weight:700" : "" }, p.g.prev ? fmt(p.g.prev) + (p.venc ? ` (${dias(hoje(), p.g.prev)}d)` : "")
+          : p.mat ? "—" : h("input", { type: "date", title: "Prazo", style: "border:2px solid var(--bad);border-radius:8px;padding:3px 6px;font:inherit;font-size:12.5px", onclick: e => e.stopPropagation(), onchange: e => { if (e.target.value) salvarResposta(p.o, p.it.codigo, { prev: e.target.value }); } })),
         h("td", { text: p.g.obs || "" }), h("td", { class: "n", text: (p.g.fotos || []).length || "" }), h("td", { text: p.o.tecnico || "" }), celBaixa(p))))))
       : h("p", { class: "vazio", text: todas.length ? "Nenhuma pendência neste filtro." : "Nenhuma pendência aberta. Os itens marcados como Não pelo técnico aparecem aqui." })); }
 
