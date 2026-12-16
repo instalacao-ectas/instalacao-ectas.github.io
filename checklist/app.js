@@ -673,11 +673,36 @@ function telaMateriais(o, listas) {
     h("button", { class: "chip", "aria-pressed": String(UI.matFiltro === k), onclick: () => { UI.matFiltro = k; render(); } }, t))));
   let lista = vale; if (UI.matFiltro === "sem") lista = vale.filter(i => !confDe(l, i.n).s); if (UI.matFiltro === "falt") lista = vale.filter(i => confDe(l, i.n).s !== "ok"); if (UI.matFiltro === "ok") lista = vale.filter(i => confDe(l, i.n).s === "ok");
   if (UI.matFiltro === "mud") lista = (l.itens || []).filter(i => mudDe(l, i.n));
-  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => /^R/.test(i.n) || (mudDe(l, i.n) || {}).t === "retirado" ? linhaRetirada(l, i) : linhaMat(l, i, (trav && !pend.includes(i.n)) || matTravado(l, i.n))) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
+  // busca por nome, código, nº ou fabricante e agrupamento por tipo de material (primeira palavra da descrição)
+  const travI = i => (trav && !pend.includes(i.n)) || matTravado(l, i.n);
+  const linhaDe = i => /^R/.test(i.n) || (mudDe(l, i.n) || {}).t === "retirado" ? linhaRetirada(l, i) : linhaMat(l, i, travI(i));
+  const card = h("section", { class: "card", style: "padding:2px 12px" });
+  const montar = () => { const t = semAcento(UI.matBusca || "").trim();
+    const achou = t ? lista.filter(i => semAcento([i.n, i.desc, i.cod, i.fab].join(" ")).includes(t)) : lista;
+    if (!achou.length) return [h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: t ? `Nenhum item com “${UI.matBusca.trim()}” neste filtro.` : UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." })];
+    if (UI.matAgrupar === false || UI.matFiltro === "mud") return achou.map(linhaDe);
+    const g = {}; achou.forEach(i => (g[familia(i.desc)] = g[familia(i.desc)] || []).push(i));
+    return Object.keys(g).sort((a, b) => a === "Outros" ? 1 : b === "Outros" ? -1 : a.localeCompare(b)).flatMap(k => { const its = g[k], todosG = vale.filter(i => familia(i.desc) === k);
+      const feitos = todosG.filter(i => confDe(l, i.n).s).length, livres = its.filter(i => !confDe(l, i.n).s && !travI(i) && !/^R/.test(i.n));
+      return [h("div", { class: "mat-grupo" }, h("div", { class: "grow" }, h("b", { text: k }), h("span", { class: "meta", text: ` · ${feitos}/${todosG.length}` })),
+        livres.length && !trav ? h("button", { class: "chip", onclick: () => { P.mat = P.mat || {}; const m = P.mat[l.uid] = P.mat[l.uid] || {};
+          livres.forEach(i => { m[i.n] = { ...confDe(l, i.n), s: "ok", rec: "", rev: undefined }; }); salvarP(); render(); agendarSync(); toast(`${k}: ${livres.length} item(ns) marcados como chegou`); } }, `✓ Chegou tudo (${livres.length})`) : null),
+        ...its.map(linhaDe)]; }); };
+  card.replaceChildren(...montar());
+  const busca = h("input", { class: "mat-busca", type: "search", placeholder: "🔍 Buscar por nome ou código do material", value: UI.matBusca || "", autocomplete: "off",
+    oninput: e => { UI.matBusca = e.target.value; card.replaceChildren(...montar()); } });
+  out.push(h("div", { class: "row", style: "gap:8px;align-items:center" }, busca,
+    h("button", { class: "chip", "aria-pressed": String(UI.matAgrupar !== false), onclick: () => { UI.matAgrupar = UI.matAgrupar === false; render(); } }, UI.matAgrupar === false ? "Ordem da lista" : "Por tipo")));
   out.push(card);
   if (fora) out.push(h("p", { class: "meta", style: "margin:0", text: `${fora} item(ns) fora da conferência: excluído(s) ou a definir pela engenharia.` }));
   if (!trav) out.push(botaoEnvioMat(l, env, falt));
   return out; }
+const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// tipo do material = primeira palavra da descrição (BUCHA, CONDULETE, PARAFUSO…)
+function familia(desc) { const w = String(desc || "").trim().split(/[\s_\/]+/)[0].normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]/g, "");
+  return w.length < 2 ? "Outros" : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }
+// quantidade grande à esquerda: é o que o técnico confere com a peça na mão
+const qtdEl = (i, m) => h("div", { class: "mat-qtd" }, h("b", { text: m && m.t === "alterado" ? m.para : (i.qtd || "—") }), h("span", { text: i.un || "" }));
 function linhaMat(l, i, trav) {
   if (trav) return linhaMatTravada(l, i);
   const c = confDe(l, i.n), s = c.s || "", prev = numQtd(i.qtd), rec = s === "parcial" ? numQtd(c.rec) : 0, chave = "parc|" + l.uid + "|" + i.n, aberto = s === "parcial" && UI.abertos.has(chave);
@@ -701,7 +726,7 @@ function linhaMat(l, i, trav) {
     h("input", { type: "number", inputmode: "decimal", value: fmtQ(rec).replace(",", "."), style: "width:70px;text-align:center", onchange: e => { const r = numQtd(e.target.value); if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }),
     h("span", { class: "meta", text: "de " + i.qtd }),
     h("button", { class: "it-b", onclick: () => { const r = rec + 1; if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }, "+")));
-  return h("div", { class: "mat-linha" + (s === "zero" ? " mat-l-zero" : "") }, box, txt, h("div", { class: "mat-acoes" }, parc, zero)); }
+  return h("div", { class: "mat-linha com-qtd" + (s === "zero" ? " mat-l-zero" : "") }, box, qtdEl(i, m), txt, h("div", { class: "mat-acoes" }, parc, zero)); }
 // depois da conclusão: a lista fica só para leitura e cada item que faltou mostra a decisão do supervisor
 function textoDecisao(dec) {
   if (dec.d === "reposicao") return "Reposição pedida" + (dec.prev ? " · entrega até " + fmt(dec.prev) : "") + (dec.sr ? " · " + dec.sr : "");
@@ -721,7 +746,7 @@ function linhaMatTravada(l, i) {
         dec.obs ? h("span", { text: "Observação: " + dec.obs }) : null,
         h("span", { class: "meta", text: [dec.por, dec.em ? dataHora(dec.em) : ""].filter(Boolean).join(" · ") }))
     : h("div", { class: "mat-dec espera" }, h("b", { text: "Aguardando a decisão do supervisor" })));
-  return h("div", { class: "mat-linha" + (s === "zero" ? " mat-l-zero" : "") }, box, txt); }
+  return h("div", { class: "mat-linha com-qtd" + (s === "zero" ? " mat-l-zero" : "") }, box, qtdEl(i, m), txt); }
 // assinatura da conferência: muda quando o técnico marca algo. Igual à do último envio = nada novo para mandar
 const sigMat = l => JSON.stringify(itensConferir(l).map(i => { const c = confDe(l, i.n); return [i.n, c.s || "", c.s === "parcial" ? String(c.rec) : ""]; }));
 function jaEnviado(l, env) {

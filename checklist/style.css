@@ -296,3 +296,10 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .rel-it{font-size:13.5px;color:#1B6B3A}
 .id-aviso{font-size:12.5px;font-weight:600;margin-top:4px;text-transform:none;letter-spacing:0}.id-aviso:empty{display:none}
 .id-aviso.ok{color:#1B6B3A}.id-aviso.warn{color:#8A5300}.id-aviso.bad{color:var(--bad)}
+.mat-linha.com-qtd{grid-template-columns:auto 46px 1fr auto}
+.mat-qtd{display:flex;flex-direction:column;align-items:center;line-height:1.05;padding-top:2px}
+.mat-qtd b{font-size:19px;font-weight:800;color:var(--marinho,#002B49)}.mat-qtd span{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase}
+.mat-grupo{display:flex;align-items:center;gap:8px;padding:10px 0 6px;margin-top:4px;border-bottom:2px solid var(--azul)}
+.mat-grupo b{font-size:15px;color:var(--azul)}
+.mat-busca{flex:1;min-width:0;font-size:16px;padding:12px 14px;border:2px solid #9FB2C1;border-radius:12px}
+.mat-busca:focus{border-color:var(--azul);outline:none}
