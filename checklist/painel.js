@@ -120,6 +120,7 @@ function render() {
   if (!CENTRAL.url) kids.push(blocoImportar());
   if (UI.form) { m.replaceChildren(...kids, telaForm(UI.form === "nova" ? null : D.obras[UI.form])); return; }
   if (UI.obra && D.obras[UI.obra]) { m.replaceChildren(...kids, telaObra(D.obras[UI.obra])); return; }
+  const fp = faixaProblemas(); if (fp) kids.push(fp);
   const fx = faixaFaltas(); if (fx) kids.push(fx);
   if (!CENTRAL.url || TOKEN) kids.push(h("div", { class: "barra-nova" }, h("button", { class: "btn-nova", onclick: () => { UI.form = "nova"; UI.obra = null; render(); scrollTo(0, 0); } }, h("span", { class: "mais", text: "+" }), "Nova obra")));
   kids.push(kpis());
@@ -196,7 +197,7 @@ function telaObras() {
       if (UI.filtro === "lib") return !encerrada(o) && r.lib.t === "LIBERADA"; if (UI.filtro === "mob") return r.lib.t === "MOBILIZADA";
       if (UI.filtro === "mat") return abertas().some(f => f.o.id === o.id);
       if (UI.filtro === "concl") return o.situacao === "Instalação concluída";
-      if (UI.filtro === "atras") return r.atras > 0; if (UI.filtro === "analisar") return statusCampo(o).k === "analisar"; return true; })
+      if (UI.filtro === "atras") return r.atras > 0; if (UI.filtro === "analisar") return statusCampo(o).k === "analisar" || probSup(o).length > 0; return true; })
     .filter(({ o }) => !q || [o.id, o.nome, o.cliente, o.cidade, o.respEctas, o.tecnico].join(" ").toLowerCase().includes(q));
   const linhas = lista.map(({ o, r }) => { const falta = mobPrev(o) && !o.dataRealMob ? dias(mobPrev(o), hoje()) : null;
     return h("tr", { class: "click", tabindex: "0", onclick: () => { UI.obra = o.id; render(); scrollTo(0, 0); }, onkeydown: e => { if (e.key === "Enter") { UI.obra = o.id; render(); } } },
@@ -204,7 +205,8 @@ function telaObras() {
       h("td", {}, o.tecnico ? o.tecnico : h("span", { class: "pill p-bad", text: "sem técnico" })), h("td", { class: "n", text: o.dataRealMob ? "✓ " + fmt(o.dataRealMob) : fmt(mobPrev(o)) + (!o.previsaoMob && mobPrev(o) ? " (Agenda)" : "") }),
       h("td", { class: "n", text: falta == null ? "" : (falta >= 0 ? falta + "d" : (-falta) + "d atrás"), style: falta != null && falta <= 7 && r.pendMob ? "color:var(--bad);font-weight:700" : "" }),
       (() => { const pl = planejamento(o); return h("td", {}, h("span", { class: "pill " + (pl.liberada ? "p-ok" : pl.completo ? "p-mob" : "p-warn"), text: pl.liberada ? "Autorizado ao campo" : pl.completo ? "Pronto p/ autorizar" : `Supervisor ${pl.ok}/${pl.total}` })); })(),
-      (() => { const st = statusCampo(o); return h("td", {}, st.k === "bloq" ? h("span", { class: "meta", text: "—" }) : h("span", { class: "pill " + st.c, text: st.t })); })(),
+      (() => { const st = statusCampo(o), ps = probSup(o).length; return h("td", {}, st.k === "bloq" ? h("span", { class: "meta", text: "—" }) : h("span", { class: "pill " + st.c, text: st.t }),
+        ps ? h("div", { style: "margin-top:4px" }, h("span", { class: "pill p-bad", text: `! ${ps} problema(s) a verificar` })) : null); })(),
       (() => { const fs = faltas().filter(f => f.o.id === o.id), nov = fs.filter(f => f.sit === "novo").length, and = fs.filter(f => ["reposicao", "enviado"].includes(f.sit)).length;
         const ls = (o.listas || []).filter(l => l.enviadaEm), conf = ls.some(l => l.conferidoEm);
         const ic = iconeMaterial(fs);
@@ -242,6 +244,7 @@ function blocoLixeira() {
 function blocoHistorico(o) {
   const ev = [], add = (em, t, quem, tipo) => { if (em) ev.push({ em: String(em), t, quem: quem || "", tipo: tipo || "" }); };
   add(o.liberadoCampo, "Autorização enviada ao campo" + (o.liberadoComPend ? " com pendência do cliente (" + o.liberadoComPend + ")" : ""), o.liberadoPor, "sup");
+  for (const [cod, g] of Object.entries(o.checklist || {})) if (g && g.envSup) add(g.envSup, `Problema ${cod} enviado ao supervisor` + (g.rev === "aceito" ? " · aceito" : g.rev === "corrigir" ? " · correção pedida" : ""), g.por, "campo");
   for (const l of (o.listas || [])) { const nm = l.titulo || l.arquivo || "Lista";
     add(l.enviadaEm, `Lista enviada ao campo: ${nm}` + (l.revisao ? " (rev. " + l.revisao + ")" : ""), l.por, "mat");
     for (const e of (l.envios || [])) add(e.em, `Conferência de material: ${nm} · ${e.falta} faltando` + (e.obs ? ` (“${e.obs}”)` : ""), e.por, "tec");
@@ -487,6 +490,9 @@ function statusCampo(o) {
   return { k: "preench", t: `Em preenchimento ${q.sim + q.nao}/${q.total}`, c: "p-warn" }; }
 const dataHora = t => t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 const camposDoCampo = () => itensAtivos().filter(ehDoCampo);
+const ehNaoSup = g => ["Pendente", "Em andamento"].includes(g.status);
+const enviadosSup = o => camposDoCampo().filter(i => { const g = reg(o, i.codigo); return ehNaoSup(g) && g.envSup; });
+const probSup = o => enviadosSup(o).filter(i => !["aceito", "corrigir"].includes(reg(o, i.codigo).rev || ""));
 const marcadosCorrigir = o => camposDoCampo().filter(i => reg(o, i.codigo).rev === "corrigir");
 async function analisar(o, decisao, obs, ressalva) {
   const d = { id: o.id, analise: decisao, analiseEm: decisao ? new Date().toISOString() : "", analiseObs: obs || "", ressalva: decisao === "Aprovado" ? (ressalva || "") : "" };
@@ -515,7 +521,16 @@ function blocoAnalise(o) {
   if (st.k === "preench" || st.k === "devol") {
     kids.push(h("p", { class: "meta", style: "margin:0", text: (st.k === "devol" ? `Devolvido por ${o.analisePor || "supervisor"} em ${dataHora(o.analiseEm)}${o.analiseObs ? ": “" + o.analiseObs + "”" : ""}. ` : "")
       + `${o.tecnico || "O técnico"} está preenchendo. Quando ele tocar em “Enviar” no app, o checklist aparece aqui como preenchido para você analisar.` }));
-    if (st.k === "devol" && marcados.length) kids.push(h("p", { class: "meta", style: "margin:0", text: "Itens devolvidos para corrigir: " + marcados.map(i => i.codigo).join(", ") })); }
+    if (st.k === "devol" && marcados.length) kids.push(h("p", { class: "meta", style: "margin:0", text: "Itens devolvidos para corrigir: " + marcados.map(i => i.codigo).join(", ") }));
+    const env = enviadosSup(o), ps = probSup(o);
+    if (env.length) kids.push(h("div", { class: "rev-box sup" }, h("b", { text: ps.length ? `${ps.length} problema(s) enviado(s) pelo técnico para você verificar` : `Problemas enviados pelo técnico: todos verificados (${env.length})` }),
+      h("p", { class: "meta", style: "margin:0", text: "O item fica travado no celular até você decidir. Aceitar: o problema segue como pendência (quem resolve e prazo). Corrigir: volta para o técnico ajustar e reenviar." }),
+      env.map(it => { const g = reg(o, it.codigo);
+        return h("div", { class: "rev-linha" },
+          h("div", {}, h("b", { text: it.codigo + " " }), it.item,
+            h("div", { class: "meta", text: [g.parte ? "Quem resolve: " + g.parte : "", g.prev ? "Prazo: " + fmt(g.prev) : "", g.obs].filter(Boolean).join(" · ") || "Sem observação" }),
+            h("div", { class: "meta", text: "Enviado por " + (g.por || o.tecnico || "técnico") + " em " + dataHora(g.envSup) + (g.rev === "corrigido" ? " · reenviado depois da correção" : "") }), miniFotos(g)),
+          revControle(o, it)); }))); }
   else {
     kids.push(h("p", { class: "meta", style: "margin:0", text: `Verificação concluída por ${o.enviadoPor || o.tecnico || "técnico"} em ${dataHora(o.enviadoCampo)}.` + (st.k === "aprov" ? ` Encerrado por ${o.analisePor || "supervisor"} em ${dataHora(o.analiseEm)}.` : "") }));
     const linhaRev = it => { const g = reg(o, it.codigo);
@@ -1421,6 +1436,14 @@ const descSit = f => f.sit === "reposicao" ? "Reposição pedida" + (f.d.prev ? 
 const motivoF = f => f.c.s === "zero" ? "não veio" : f.c.s === "parcial" ? `parcial (chegaram ${fmtN(numQ(f.c.rec))} de ${f.i.qtd})` : f.sit === "recebido" ? "chegou" : "sem conferir";
 
 // 1) faixa vermelha no topo quando chega material faltando sem decisão
+function faixaProblemas() {
+  const g = obras().map(o => ({ o, n: probSup(o).length })).filter(x => x.n); if (!g.length) return null;
+  const p = g[0];
+  return h("div", { class: "faixa-falta" }, h("span", { style: "font-size:22px", text: "⚠️" }),
+    h("div", { class: "grow", style: "display:flex;flex-direction:column;gap:2px" },
+      h("b", { text: `Problema na verificação · obra ${p.o.id} ${p.o.nome || ""}` + (g.length > 1 ? ` e mais ${g.length - 1} obra(s)` : "") }),
+      h("span", { text: `${p.n} item(ns) enviados pelo técnico para verificar` })),
+    h("button", { onclick: () => { UI.obra = p.o.id; UI.form = null; render(); scrollTo(0, 0); } }, "Verificar agora")); }
 function faixaFaltas() {
   const novos = faltas().filter(f => f.sit === "novo"); if (!novos.length) return null;
   const porObra = {}; novos.forEach(f => { const k = f.o.id; (porObra[k] = porObra[k] || { o: f.o, n: 0, ult: null }).n++; const e = (f.l.envios || []).slice(-1)[0]; if (e && (!porObra[k].ult || e.em > porObra[k].ult.em)) porObra[k].ult = e; });

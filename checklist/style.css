@@ -289,3 +289,6 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .hist-l{display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .hist-l:last-child{border-bottom:none}
 .hist-l>i{width:9px;height:9px;border-radius:50%;flex:none}
+.sup-st{font-size:12.5px;font-weight:700;margin-top:4px;padding:3px 8px;border-radius:8px;display:inline-block}
+.sup-novo{background:#FFF4E0;color:#8A5300}.sup-esp{background:#E6F1F8;color:#0B4F7A}.sup-ok{background:#E5F6EC;color:#1B6B3A}
+.rev-box.sup{border-color:var(--azul)}

@@ -81,9 +81,11 @@ function alterarItem(obra, cod, patch) {
   const ov = obraView(obra);
   if (enviado(ov)) { toast("Checklist já enviado ao supervisor. Só muda se ele devolver para correção."); return; }
   const it = itensAtivos(ov).find(i => i.codigo === cod);
-  if (it && travado(ov, it)) { toast("Na correção, só os itens devolvidos pelo supervisor podem ser alterados."); return; }
   const atual = reg(ov, cod);
+  if (it && travadoSup(atual)) { toast(atual.rev === "aceito" ? "Problema já verificado pelo supervisor." : "Problema enviado ao supervisor. Aguarde ele verificar."); return; }
+  if (it && travado(ov, it)) { toast("Na correção, só os itens devolvidos pelo supervisor podem ser alterados."); return; }
   const dados = { ...atual, ...patch, em: new Date().toISOString(), por: C.autor || "" };
+  if (!("envSup" in patch)) dados.envSup = "";   // mudou o item: precisa enviar de novo
   if (marcadoRev(atual)) dados.rev = "corrigido";
   P.itens[obra + "|" + cod] = { obra, cod, dados }; salvarP(); render(); agendarSync(); }
 function alterarObra(id, dados) {
@@ -307,7 +309,10 @@ const PARTES_RESOLVE = ["Cliente", "ECTAS", "Terceiro"];
 const faltaNoNao = r => resposta(r) !== "nao" ? [] : [!r.parte && "quem resolve", !r.prev && "prazo", !(r.fotos || []).length && "foto"].filter(Boolean);
 const marcadoRev = r => r.rev === "corrigir" || r.rev === "corrigido";
 const emCorrecao = o => !enviado(o) && o.analise === "Devolvido" && itensCampo(o).some(it => marcadoRev(reg(o, it.codigo)));
-const travado = (o, it) => enviado(o) || (emCorrecao(o) && !marcadoRev(reg(o, it.codigo)));
+// problema enviado ao supervisor: travado no celular até ele aceitar ou pedir correção
+const travadoSup = r => !!(r && r.envSup && resposta(r) === "nao" && r.rev !== "corrigir");
+const aguardaSup = r => travadoSup(r) && r.rev !== "aceito";
+const travado = (o, it) => enviado(o) || travadoSup(reg(o, it.codigo)) || (emCorrecao(o) && !marcadoRev(reg(o, it.codigo)));
 function etapaEnvio(o) {
   if (o.analise === "Aprovado" && enviado(o)) return { t: o.ressalva ? "Checklist completo com ressalva" : "Checklist completo", c: o.ressalva ? "p-warn" : "p-ok" };
   if (enviado(o)) return { t: "Concluída · em análise", c: "p-mob" };
@@ -395,8 +400,13 @@ function rodapeEnvio(o, its, r, corr) {
   const vazios = its.filter(i => !resposta(reg(o, i.codigo))), incompletos = its.filter(i => faltaNoNao(reg(o, i.codigo)).length);
   const aCorrigir = corr ? its.filter(i => reg(o, i.codigo).rev === "corrigir") : [];
   const semConf = listasSemConferir(o), pcli = pendClienteSemResposta(o);
+  const naoEnv = its.filter(i => { const g = reg(o, i.codigo); return resposta(g) === "nao" && !g.envSup && !faltaNoNao(g).length; }), aguard = its.filter(i => aguardaSup(reg(o, i.codigo)));
+  const devSup = its.filter(i => { const g = reg(o, i.codigo); return resposta(g) === "nao" && g.rev === "corrigir"; });
   const bloqueio = pcli.length ? `Confirme na chegada as pendências do cliente (${pcli.map(i => i.codigo).join(", ")}).` : aCorrigir.length ? `Corrija ${aCorrigir.length} item(ns) devolvido(s) pelo supervisor.` : vazios.length ? `Faltam ${vazios.length} ${vazios.length === 1 ? "item" : "itens"} para concluir.`
     : incompletos.length ? `Complete o problema de ${incompletos.length} item(ns): quem resolve, prazo e foto.`
+    : devSup.length ? `Corrija e reenvie ${devSup.length} problema(s) devolvido(s) pelo supervisor.`
+    : naoEnv.length ? `Envie ao supervisor ${naoEnv.length} problema(s).`
+    : aguard.length ? `Aguardando o supervisor verificar ${aguard.length} problema(s).`
     : semConf.length ? `Confira as listas de material: ${semConf.reduce((a, x) => a + x.n, 0)} item(ns) sem conferir.` : "";
   const bt = h("button", { class: "btn wa", style: "min-height:52px", disabled: bloqueio || UI.enviando ? true : null }, UI.enviando ? "Concluindo…" : bloqueio || "Concluir verificação");
   bt.onclick = () => folhaConcluir(o, its, r);
@@ -487,12 +497,18 @@ function linhaItem(o, it, num) {
     h("div", { class: "it-txt" }, h("span", {}, h("b", { class: "ck-n", text: num + ". " }), it.item),
       marcadoRev(r) && (o.analise === "Devolvido" || enviado(o)) ? h("div", { class: "ck-recado" }, h("span", { class: "pill " + (r.rev === "corrigir" ? "p-bad" : "p-ok"), text: r.rev === "corrigir" ? "Corrigir" : "Corrigido" }), r.revObs ? " Supervisor: " + r.revObs : "") : null,
       sug && !v ? h("div", { class: "meta", style: "color:var(--azul);font-weight:600", text: "Sugestão: N/A · " + sug }) : null,
+      v === "nao" ? pillSup(r) : null,
       v === "nao" && !UI.abertos.has(key) ? h("button", { class: "more", onclick: () => { UI.abertos.add(key); render(); } }, "Problema: " + [r.parte || "quem resolve?", r.prev ? "prazo " + fmt(r.prev) : "", (r.fotos || []).length ? r.fotos.length + " foto(s)" : "sem foto"].filter(Boolean).join(" · ") + " ›") : null),
     h("button", { class: "it-b it-ok", disabled: so || null, "aria-pressed": String(v === "sim"), "aria-label": "Conforme", onclick: () => marcar("sim") }, "✓"),
     h("button", { class: "it-b it-na", disabled: so || null, "aria-pressed": String(v === "na"), "aria-label": "Não se aplica", onclick: () => marcar("na") }, "N/A"),
     h("button", { class: "it-b it-prob", disabled: so || null, "aria-pressed": String(v === "nao"), "aria-label": "Problema", onclick: () => marcar("nao") }, "!"));
   if (v === "nao" && UI.abertos.has(key)) linha.append(so ? h("div", { class: "conf-extra meta", text: [r.parte ? "Quem resolve: " + r.parte : "", r.prev ? "Prazo: " + fmt(r.prev) : "", r.obs].filter(Boolean).join(" · ") }) : problema(o, it, r, key));
   return linha; }
+function pillSup(r) {
+  if (r.rev === "corrigir") return h("div", { class: "ck-recado" }, h("span", { class: "pill p-bad", text: "Supervisor pediu correção" }), r.revObs ? " " + r.revObs : "", h("div", { class: "meta", text: "Ajuste o problema e envie de novo." }));
+  if (!r.envSup) return h("div", { class: "sup-st sup-novo", text: "Ainda não enviado ao supervisor" });
+  if (r.rev === "aceito") return h("div", { class: "sup-st sup-ok", text: "✓ Verificado pelo supervisor" + (r.revObs ? ": " + r.revObs : "") });
+  return h("div", { class: "sup-st sup-esp", text: "⏳ Com o supervisor desde " + new Date(r.envSup).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " · travado até ele verificar" }); }
 
 // problema em 3 toques: quem resolve, prazo e foto; observação opcional (o teclado do celular tem o microfone para ditar)
 function problema(o, it, r, key) {
@@ -518,7 +534,13 @@ function problema(o, it, r, key) {
       h("input", { type: "date", id: "pz-" + base, value: outroPrazo ? r.prev : "", min: hoje(), style: "max-width:150px", onchange: e => salvar({ prev: e.target.value }) })),
     h("div", { class: "f-lbl", text: "Foto" }), fotos,
     h("label", { class: "f" }, "O que falta? (opcional)", h("textarea", { id: "ob-" + base, placeholder: "Escreva ou toque no microfone do teclado para ditar", onchange: e => salvar({ obs: e.target.value }) }, r.obs || "")),
-    h("button", { class: "btn sec", type: "button", onclick: () => { UI.abertos.delete(key); render(); } }, "Salvar problema")); }
+    h("button", { class: "btn" + (faltaNoNao(r).length ? " sec" : ""), type: "button", disabled: faltaNoNao(r).length ? true : null,
+      onclick: () => { const g = reg(obraView(o.id), it.codigo); if (faltaNoNao(g).length) return;
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        alterarItem(o.id, it.codigo, { envSup: new Date().toISOString(), rev: g.rev === "corrigir" || g.rev === "corrigido" ? "corrigido" : "" });
+        UI.abertos.delete(key); toast("Problema enviado ao supervisor."); render(); } },
+      faltaNoNao(r).length ? "Para enviar falta: " + faltaNoNao(r).join(", ") : "Enviar ao supervisor"),
+    h("button", { class: "more", type: "button", onclick: () => { UI.abertos.delete(key); render(); } }, "Fechar (enviar depois)")); }
 
 const nomeLista = l => { const t = String(l.titulo || l.arquivo || "Lista").replace(/^LISTA\s+(DE\s+)?(MATERIAL|MATERIAIS)?\s*[-–]?\s*/i, "").replace(/^LISTA\s+/i, "").trim().toLowerCase(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : "Lista"; };
 /* ---------- listas de materiais: check item a item; o que falta vai ao supervisor a qualquer momento ---------- */
