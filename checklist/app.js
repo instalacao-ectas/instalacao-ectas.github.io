@@ -348,6 +348,8 @@ function telaObra(id) {
   const kids = [];
   if (ag.fim) kids.push(h("div", { class: "notice" + (hj >= ag.fim && !enviado(o) ? " erro" : ""), text: hj >= ag.fim && !enviado(o)
     ? `Último dia na obra pela Agenda (${fmt(ag.fim)}). Faça a verificação final antes de sair.` : `Equipe na obra pela Agenda: ${fmt(ag.ini)} a ${fmt(ag.fim)}.` }));
+  const fim = tudoResolvido(o);
+  if (fim && !(UI.detalhes || new Set()).has(o.id)) { kids.push(fim); $("#main").replaceChildren(...kids); return; }
   kids.push(...blocoRelatorio(o));
   if (listas.length) kids.push(h("div", { class: "chips abas", role: "tablist" },
     [["verif", "Verificação final" + (enviado(o) ? " ✓" : "")], ["mat", "Lista de material", listas.reduce((t, l) => t + itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").length, 0)]].map(([k, t, n]) =>
@@ -370,6 +372,22 @@ function concluidasSup(o) {
     for (const i of itensConferir(l)) { const d = an[i.n] || {}; if (!["aceito", "realizada"].includes(d.d) || confDe(l, i.n).s === "ok") continue;
       out.push({ k: "m|" + l.uid + "|" + i.n + "|" + d.d, t: `${i.desc}: ${d.d === "aceito" ? "aceito sem reposição" : "reposição realizada"}${d.por ? " por " + d.por : ""} em ${dm(d.em)}` + (d.obs ? ` (${d.obs})` : ""), onde: nomeLista(l) }); } }
   return out; }
+// tudo resolvido (verificação concluída, nenhuma pendência nem material em aberto, relatório enviado): no celular fica só a mensagem final
+function tudoResolvido(o) {
+  if (!enviado(o)) return null;
+  if (itensCampo(o).some(it => ["Pendente", "Em andamento"].includes(reg(o, it.codigo).status))) return null;
+  for (const l of (o.listas || []).filter(x => x.enviadaEm)) { const an = l.analise || {};
+    if ((l.revPend || []).length) return null;
+    for (const i of itensConferir(l)) { const c = confDe(l, i.n); if (c.s === "ok") continue; if (!["aceito", "realizada"].includes((an[i.n] || {}).d)) return null; } }
+  const todas = concluidasSup(o), rel = relatorios(o), vistas = new Set(rel.flatMap(r => (r.itens || []).map(x => x.k)));
+  if (todas.some(x => !vistas.has(x.k))) return null;
+  const u = rel.slice(-1)[0];
+  return h("section", { class: "card", style: "display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;padding:26px 18px;border:2px solid var(--ok)" },
+    h("div", { style: "width:64px;height:64px;border-radius:50%;background:var(--ok);color:#fff;font-size:36px;font-weight:800;display:grid;place-items:center", text: "✓" }),
+    h("b", { style: "font-size:18px", text: "Todas as pendências resolvidas" }),
+    u ? h("span", { text: `Relatório enviado ao supervisor em ${dataHora(u.em)} com ${(u.itens || []).length} pendência(s) concluída(s).` }) : null,
+    h("span", { class: "meta", text: `Verificação concluída em ${dataHora(o.enviadoCampo)}` + (o.analise === "Aprovado" ? ` · checklist completo em ${dataHora(o.analiseEm)}` : "") + "." }),
+    h("button", { class: "more", onclick: () => { (UI.detalhes = UI.detalhes || new Set()).add(o.id); render(); } }, "Ver detalhes da obra")); }
 const relatorios = o => Array.isArray(o.relatorio) ? o.relatorio : [];
 function blocoRelatorio(o) {
   const todas = concluidasSup(o); if (!todas.length) return [];
