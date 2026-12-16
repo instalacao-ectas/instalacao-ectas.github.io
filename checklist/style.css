@@ -303,3 +303,4 @@ button.it-na{color:var(--na)} button.it-na[aria-pressed="true"]{background:var(-
 .mat-grupo b{font-size:15px;color:var(--azul)}
 .mat-busca{flex:1;min-width:0;font-size:16px;padding:12px 14px;border:2px solid #9FB2C1;border-radius:12px}
 .mat-busca:focus{border-color:var(--azul);outline:none}
+.mat-dec.local,.mat-sit.local{background:var(--ok-bg,#DDF3E6);color:#1E7B4A}

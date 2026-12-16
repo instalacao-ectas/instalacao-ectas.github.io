@@ -251,7 +251,7 @@ function blocoHistorico(o) {
     for (const e of (l.envios || [])) add(e.em, `Conferência de material: ${nm} · ${e.falta} faltando` + (e.obs ? ` (“${e.obs}”)` : ""), e.por, "tec");
     if ((l.mudancas || {}).rev) add(l.mudancas.em, `Revisão ${l.mudancas.rev} da lista ${nm}`, l.mudancas.por, "mat");
     if (l.revConferidaEm) add(l.revConferidaEm, `Revisão da lista ${nm} conferida pelo técnico`, "", "tec");
-    for (const [n, d] of Object.entries(l.analise || {})) if (d && d.em) add(d.em, `Material item ${n}: ` + ({ reposicao: "reposição pedida", enviado: "enviado à obra", aceito: "aceito sem reposição", realizada: "reposição realizada" }[d.d] || d.d) + (d.sr ? " · " + d.sr : ""), d.por, "mat"); }
+    for (const [n, d] of Object.entries(l.analise || {})) if (d && d.em) add(d.em, `Material item ${n}: ` + ({ reposicao: "reposição pedida", enviado: "enviado à obra", aceito: "aceito sem reposição", local: "compra local", realizada: "reposição realizada" }[d.d] || d.d) + (d.sr ? " · " + d.sr : ""), d.por, "mat"); }
   for (const [cod, g] of Object.entries(o.checklist || {})) {
     if (g.campo && g.campo.em) add(g.campo.em, `${cod}: na chegada, cliente ${g.campo.s === "sim" ? "cumpriu" : "ainda não cumpriu"}`, g.campo.por, "tec");
     if (g.resol && g.resol.em) add(g.resol.em, `${cod}: baixa da pendência enviada` + (g.resol.obs ? ` (“${g.resol.obs}”)` : ""), g.resol.por, "tec");
@@ -744,8 +744,8 @@ async function pdfLiberacao(o, opc) {
         [g.parte ? "Resolve: " + g.parte : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
   const lsPdf = (o.listas || []).filter(l => l.enviadaEm);
   if (lsPdf.length) { titulo("Listas de materiais (conferência do campo)");
-    const DEC = { reposicao: "Reposição pedida", enviado: "Enviado à obra", aceito: "Aceito sem reposição", realizada: "Reposição realizada" };
-    const corSit = t => /^Chegou/.test(t) ? [30, 123, 74] : /realizada|Aceito/.test(t) ? [0, 115, 168] : /Sem conferir/.test(t) ? [96, 96, 96] : [163, 18, 42];
+    const DEC = { reposicao: "Reposição pedida", enviado: "Enviado à obra", aceito: "Aceito sem reposição", realizada: "Reposição realizada", local: "Compra local" };
+    const corSit = t => /^Chegou/.test(t) ? [30, 123, 74] : /realizada|Aceito|Compra local/.test(t) ? [0, 115, 168] : /Sem conferir/.test(t) ? [96, 96, 96] : [163, 18, 42];
     for (const l of lsPdf) { const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), c = l.conferencia || {}, an = l.analise || {};
       const nOk = vale.filter(i => (c[i.n] || {}).s === "ok").length;
       quebra(16); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...NAVY); doc.text((l.titulo || l.arquivo) + (l.revisao ? " · rev. " + l.revisao : ""), M, y);
@@ -753,7 +753,7 @@ async function pdfLiberacao(o, opc) {
       doc.text(`${vale.length} itens · ${nOk} chegaram · ${vale.length - nOk} faltando` + (l.conferidoEm ? ` · conferida em ${dataHora(l.conferidoEm)} por ${l.conferidoPor || "técnico"}` : " · não conferida"), W - M, y, { align: "right" }); y += 4.5; doc.setTextColor(...TXT);
       tabela([["Nº", 9], ["Descrição", 80], ["Un", 10], ["Previsto", 15], ["Chegou", 14], ["Falta", 13], ["Situação", W - 2 * M - 141]], vale.map(i => { const x = c[i.n] || {}, d = an[i.n] || {}, prev = numQ(i.qtd);
         const rec = x.s === "ok" ? prev : x.s === "parcial" ? numQ(x.rec) : 0, falta = Math.max(0, prev - rec);
-        const sit = x.s === "ok" ? "Chegou" + (d.d ? " (" + (DEC[d.d] || d.d).toLowerCase() + ")" : "") : !x.s ? "Sem conferir" : (DEC[d.d] || "Faltou · aguardando supervisor") + (d.d === "reposicao" && d.prev ? " até " + fmt(d.prev) : "") + (d.sr ? " · " + d.sr : "");
+        const sit = d.d === "local" ? "Compra local" + (d.real ? " · " + fmt(d.real) : "") : x.s === "ok" ? "Chegou" + (d.d ? " (" + (DEC[d.d] || d.d).toLowerCase() + ")" : "") : !x.s ? "Sem conferir" : (DEC[d.d] || "Faltou · aguardando supervisor") + (d.d === "reposicao" && d.prev ? " até " + fmt(d.prev) : "") + (d.sr ? " · " + d.sr : "");
         return [i.n, i.desc + (d.obs && x.s !== "ok" ? " · Obs.: " + d.obs : ""), i.un || "", fmtN(prev), x.s ? fmtN(rec) : "—", x.s ? (falta ? fmtN(falta) : "0") : "—", sit]; }), [6, corSit]); } }
   // fotos das pendências
   const fotos = []; for (const p of pend.filter(p => !p.mat)) for (const f of (p.g.fotos || []).filter(x => String(x).startsWith("d:"))) fotos.push({ id: f.slice(2), leg: p.it.codigo + " · " + p.it.item });
@@ -1285,7 +1285,7 @@ function infoRevisao(l) {
 function pendenciasMateriais() { const out = [];
   for (const o of obras()) { if (encerrada(o)) continue;
     for (const l of (o.listas || [])) { if (!l.conferidoEm) continue; const conf = l.conferencia || {}, an = l.analise || {};
-      for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir" || (l.revPend || []).includes(i.n)) continue; const c = conf[i.n] || {}; if (c.s === "ok") continue; const d = an[i.n] || {}; if (d.d === "aceito") continue;
+      for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir" || (l.revPend || []).includes(i.n)) continue; const c = conf[i.n] || {}; if (c.s === "ok") continue; const d = an[i.n] || {}; if (d.d === "aceito" || d.d === "local") continue;
         const g = { status: "Pendente", parte: "ECTAS", prev: d.prev || "", obs: `Material faltando: previsto ${i.qtd} ${i.un || ""}` + (c.s === "parcial" ? `, chegaram ${c.rec}` : c.s === "zero" ? ", não veio" : ", sem conferir") + (d.d === "reposicao" ? " · reposição pedida" : " · aguardando decisão") + (c.obs ? " · " + c.obs : ""), fotos: [] };
         out.push({ o, it: { codigo: (l.tipo || "MAT") + "-" + i.n, item: i.desc, categoria: "Materiais · " + (l.titulo || l.arquivo) }, g, venc: !!(g.prev && g.prev < hoje()), mat: true }); } } }
   return out; }
@@ -1431,7 +1431,7 @@ function renderDepois() { clearTimeout(timerRender); timerRender = setTimeout(re
 /* =====================================================================
    MATERIAL FALTANDO: destaque no painel, aba Materiais e PDF para compras
    ===================================================================== */
-const SIT = { novo: ["Novo", "p-bad"], reposicao: ["Reposição pedida", "p-warn"], enviado: ["Enviado à obra", "p-mob"], recebido: ["Recebido ✓", "p-ok"], realizada: ["Reposição realizada ✓", "p-ok"], aceito: ["Aceito sem reposição", "p-na"] };
+const SIT = { novo: ["Novo", "p-bad"], reposicao: ["Reposição pedida", "p-warn"], enviado: ["Enviado à obra", "p-mob"], recebido: ["Recebido ✓", "p-ok"], realizada: ["Reposição realizada ✓", "p-ok"], aceito: ["Aceito sem reposição", "p-na"], local: ["Compra local ✓", "p-ok"] };
 const numQ = q => { const x = parseFloat(String(q == null ? "" : q).replace(",", ".")); return isNaN(x) ? 0 : x; };
 const fmtN = x => String(+(+x).toFixed(2)).replace(".", ",");
 const somaDiasSup = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -1444,9 +1444,9 @@ function faltas() {
       for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir") continue;
         if ((l.revPend || []).includes(i.n)) continue;   // item da revisão ainda não conferido pelo técnico: aparece em "Listas revisadas", não como falta
         const c = conf[i.n] || {}, d = an[i.n] || {};
-        if (c.s === "ok") { if (d.d && d.d !== "aceito") out.push({ o, l, i, c, d, sit: d.d === "realizada" ? "realizada" : "recebido", falta: 0 }); continue; }
+        if (c.s === "ok") { if (d.d && d.d !== "aceito") out.push({ o, l, i, c, d, sit: d.d === "realizada" || d.d === "local" ? d.d : "recebido", falta: 0 }); continue; }
         const rec = c.s === "parcial" ? numQ(c.rec) : 0;
-        if (d.d === "realizada") { out.push({ o, l, i, c, d, sit: "realizada", falta: 0 }); continue; }
+        if (d.d === "realizada" || d.d === "local") { out.push({ o, l, i, c, d, sit: d.d, falta: 0 }); continue; }
         out.push({ o, l, i, c, d, sit: d.d === "reposicao" ? "reposicao" : d.d === "enviado" ? "enviado" : d.d === "aceito" ? "aceito" : "novo", falta: Math.max(0, numQ(i.qtd) - rec) }); } } }
   return out; }
 const chaveF = f => f.l.uid + "|" + f.i.n;
@@ -1457,6 +1457,7 @@ function iconeMaterial(fs) {
   const nov = fs.filter(f => f.sit === "novo").length, and = fs.filter(f => ["reposicao", "enviado"].includes(f.sit)).length;
   return nov ? { c: "p-bad", t: `● ${nov} a analisar`, k: "novo" } : and ? { c: "p-mob", t: `✓ Analisado · ${and} em reposição`, k: "and" } : { c: "p-ok", t: "✓ Pendências de material concluídas", k: "ok" }; }
 const descSit = f => f.sit === "reposicao" ? "Reposição pedida" + (f.d.prev ? " · até " + fmt(f.d.prev) : "") + (f.d.sr ? " · " + f.d.sr : "")
+  : f.sit === "local" ? "Compra local" + (f.d.real ? " · " + fmt(f.d.real) : "")
   : f.sit === "enviado" ? "Enviado à obra" + (f.d.envio ? " · " + fmt(f.d.envio) : "") : f.sit === "realizada" ? "Reposição realizada" + (f.d.real ? " · " + fmt(f.d.real) : "") + (f.d.sr ? " · " + f.d.sr : "") : SIT[f.sit][0];
 const motivoF = f => f.c.s === "zero" ? "não veio" : f.c.s === "parcial" ? `parcial (chegaram ${fmtN(numQ(f.c.rec))} de ${f.i.qtd})` : f.sit === "recebido" ? "chegou" : "sem conferir";
 
@@ -1483,7 +1484,7 @@ function faixaFaltas() {
 // 2) aba Materiais
 function telaMateriais() {
   const todas = faltas(); UI.mfiltro = UI.mfiltro || "novo"; UI.msel = UI.msel || new Set();
-  const grupos = { novo: ["novo"], reposicao: ["reposicao"], enviado: ["enviado"], resolvidos: ["recebido", "realizada", "aceito"], todos: Object.keys(SIT) };
+  const grupos = { novo: ["novo"], reposicao: ["reposicao"], enviado: ["enviado"], resolvidos: ["recebido", "realizada", "aceito", "local"], todos: Object.keys(SIT) };
   const cont = k => todas.filter(f => grupos[k].includes(f.sit)).length;
   const lista = todas.filter(f => grupos[UI.mfiltro].includes(f.sit));
   for (const k of [...UI.msel]) if (!lista.some(f => chaveF(f) === k)) UI.msel.delete(k);
@@ -1500,6 +1501,7 @@ function telaMateriais() {
       h("button", { class: "bs-1", onclick: () => acao("reposicao", { prev: prazoIn.value, obs: obsIn.value.trim() }) }, "Pedir reposição"),
       h("button", { onclick: () => acao("enviado", { envio: hoje(), obs: obsIn.value.trim() }) }, "Marcar como enviado"),
       h("button", { class: "bs-ok", onclick: () => acao("realizada", { real: hoje(), obs: obsIn.value.trim() }) }, "Reposição realizada"),
+      h("button", { class: "bs-ok", title: "Material comprado no comércio local, sem envio do estoque", onclick: () => acao("local", { real: hoje(), obs: obsIn.value.trim() }) }, "🛒 Compra local"),
       h("button", { onclick: () => acao("aceito", { obs: obsIn.value.trim() }) }, "Aceitar sem reposição"),
       h("button", { onclick: () => acao("") }, "Voltar para novo")) : null,
     sel.length ? h("div", { style: "flex-basis:100%;display:flex;gap:8px;align-items:center" }, h("span", { style: "font-size:12px", text: "Observação para o técnico" }), obsIn) : null);
@@ -1517,7 +1519,7 @@ function telaMateriais() {
         return h("tr", { style: UI.msel.has(k) ? "background:#F2F8FC" : "" },
           h("td", { style: "width:28px" }, h("input", { type: "checkbox", checked: UI.msel.has(k) || null, onchange: e => { e.target.checked ? UI.msel.add(k) : UI.msel.delete(k); render(); } })),
           h("td", {}, h("b", { text: f.i.desc }), h("div", { class: "meta", text: `${nomeListaSup(f.l)} · item ${f.i.n} · cód. ${f.i.cod || "—"}` + (f.i.fab ? " · " + f.i.fab : "") })),
-          h("td", { style: "white-space:nowrap" }, h("b", { style: "color:var(--bad)", text: f.sit === "recebido" ? "—" : `${fmtN(f.falta)} ${f.i.un || ""}` }), h("div", { class: "meta", text: motivoF(f) })),
+          h("td", { style: "white-space:nowrap" }, h("b", { style: "color:var(--bad)", text: ["recebido", "local"].includes(f.sit) ? "—" : `${fmtN(f.falta)} ${f.i.un || ""}` }), h("div", { class: "meta", text: motivoF(f) })),
           h("td", {}, h("span", { class: "pill " + SIT[f.sit][1], text: descSit(f) }), f.d && f.d.obs ? h("div", { class: "meta", style: "max-width:220px", text: "Obs.: " + f.d.obs }) : null)); }))));
   });
   return h("div", { style: "display:flex;flex-direction:column;gap:12px" },
@@ -1530,7 +1532,7 @@ function telaMateriais() {
 function exportarFaltas(lista) {
   if (!window.XLSX) { toast("Aguarde o painel terminar de carregar."); return; }
   const linhas = lista.map(f => ({ "Obra": f.o.id, "Nome da obra": f.o.nome || "", "Lista": nomeListaSup(f.l), "Revisão": f.l.revisao || "", "Item": f.i.n, "Código": f.i.cod || "", "Descrição": f.i.desc,
-    "Fabricante": f.i.fab || "", "Qtde prevista": f.i.qtd, "Un.": f.i.un || "", "Falta": f.sit === "recebido" ? 0 : +f.falta.toFixed(2), "Motivo": motivoF(f), "Situação": descSit(f), "Técnico": f.o.tecnico || "" }));
+    "Fabricante": f.i.fab || "", "Qtde prevista": f.i.qtd, "Un.": f.i.un || "", "Falta": ["recebido", "local"].includes(f.sit) ? 0 : +f.falta.toFixed(2), "Motivo": motivoF(f), "Situação": descSit(f), "Técnico": f.o.tecnico || "" }));
   const ws = XLSX.utils.json_to_sheet(linhas), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Material faltando");
   XLSX.writeFile(wb, "material-faltando-" + hoje() + ".xlsx"); }
 
@@ -1552,7 +1554,7 @@ function dialogoCompras(sel, lista) {
   const executar = async enviar => {
     let itens = esc === "sel" ? sel : esc === "obra" ? abertasL.filter(f => f.o.id === umaObra) : abertasL;
     if (semConf.checked) itens = itens.filter(f => f.c.s === "zero" || f.c.s === "parcial");
-    itens = itens.filter(f => f.sit !== "recebido" && f.sit !== "aceito");
+    itens = itens.filter(f => !["recebido", "aceito", "local"].includes(f.sit));
     if (!itens.length) { msg.textContent = "Nenhum item para o PDF com estas opções."; return; }
     if (enviar && !/@/.test(para.value)) { msg.textContent = "Informe o e-mail de compras."; return; }
     msg.textContent = "Gerando o PDF…";

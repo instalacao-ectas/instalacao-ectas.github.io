@@ -369,8 +369,8 @@ function concluidasSup(o) {
   for (const it of itensCampo(o)) { const g = reg(o, it.codigo), r = g.resol;
     if (r && r.s === "aceita") out.push({ k: "v|" + it.codigo, t: `${it.item}: pendência concluída${r.valPor ? " por " + r.valPor : ""} em ${dm(r.valEm)}` + (r.obs ? ` (${r.obs})` : ""), onde: "Verificação final" }); }
   for (const l of (o.listas || []).filter(x => x.enviadaEm)) { const an = l.analise || {};
-    for (const i of itensConferir(l)) { const d = an[i.n] || {}; if (!["aceito", "realizada"].includes(d.d) || confDe(l, i.n).s === "ok") continue;
-      out.push({ k: "m|" + l.uid + "|" + i.n + "|" + d.d, t: `${i.desc}: ${d.d === "aceito" ? "aceito sem reposição" : "reposição realizada"}${d.por ? " por " + d.por : ""} em ${dm(d.em)}` + (d.obs ? ` (${d.obs})` : ""), onde: nomeLista(l) }); } }
+    for (const i of itensConferir(l)) { const d = an[i.n] || {}; if (!["aceito", "realizada", "local"].includes(d.d) || confDe(l, i.n).s === "ok") continue;
+      out.push({ k: "m|" + l.uid + "|" + i.n + "|" + d.d, t: `${i.desc}: ${d.d === "aceito" ? "aceito sem reposição" : d.d === "local" ? "compra local" : "reposição realizada"}${d.por ? " por " + d.por : ""} em ${dm(d.em)}` + (d.obs ? ` (${d.obs})` : ""), onde: nomeLista(l) }); } }
   return out; }
 // tudo resolvido (verificação concluída, nenhuma pendência nem material em aberto, relatório enviado): no celular fica só a mensagem final
 function tudoResolvido(o) {
@@ -378,7 +378,7 @@ function tudoResolvido(o) {
   if (itensCampo(o).some(it => ["Pendente", "Em andamento"].includes(reg(o, it.codigo).status))) return null;
   for (const l of (o.listas || []).filter(x => x.enviadaEm)) { const an = l.analise || {};
     if ((l.revPend || []).length) return null;
-    for (const i of itensConferir(l)) { const c = confDe(l, i.n); if (c.s === "ok") continue; if (!["aceito", "realizada"].includes((an[i.n] || {}).d)) return null; } }
+    for (const i of itensConferir(l)) { const c = confDe(l, i.n); if (c.s === "ok") continue; if (!["aceito", "realizada", "local"].includes((an[i.n] || {}).d)) return null; } }
   const todas = concluidasSup(o), rel = relatorios(o), vistas = new Set(rel.flatMap(r => (r.itens || []).map(x => x.k)));
   if (todas.some(x => !vistas.has(x.k))) return null;
   const u = rel.slice(-1)[0];
@@ -715,7 +715,7 @@ function linhaMat(l, i, trav) {
     onclick: () => { if (s === "parcial") { aberto ? UI.abertos.delete(chave) : UI.abertos.add(chave); render(); } else { UI.abertos.add(chave); marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, Math.ceil(prev) - 1)) }); } } },
     s === "parcial" ? (aberto ? "fechar" : `${fmtQ(rec)}/${i.qtd}`) : s === "ok" ? "" : "parcial");
   const dec = (l.analise || {})[i.n] || {};
-  const sitTxt = s === "ok" ? "" : dec.d === "realizada" ? "Reposição realizada" + (dec.real ? " · " + fmt(dec.real) : "") : dec.d === "reposicao" ? "Reposição pedida" + (dec.prev ? " · até " + fmt(dec.prev) : "") : dec.d === "enviado" ? "Enviado à obra" + (dec.envio ? " · " + fmt(dec.envio) : "") : dec.d === "aceito" ? "Supervisor: não precisa repor" : "";
+  const sitTxt = s === "ok" ? "" : dec.d === "local" ? "Compra local" + (dec.real ? " · " + fmt(dec.real) : "") : dec.d === "realizada" ? "Reposição realizada" + (dec.real ? " · " + fmt(dec.real) : "") : dec.d === "reposicao" ? "Reposição pedida" + (dec.prev ? " · até " + fmt(dec.prev) : "") : dec.d === "enviado" ? "Enviado à obra" + (dec.envio ? " · " + fmt(dec.envio) : "") : dec.d === "aceito" ? "Supervisor: não precisa repor" : "";
   const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
     h("span", { class: "meta" }, [i.n + ". Cód. " + (i.cod || "—"), i.fab].filter(Boolean).join(" · ") + " · ",
       m && m.t === "alterado" ? h("b", { text: `${m.de} → ${m.para} ${i.un || ""}` }) : (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : ""),
@@ -732,6 +732,7 @@ function textoDecisao(dec) {
   if (dec.d === "reposicao") return "Reposição pedida" + (dec.prev ? " · entrega até " + fmt(dec.prev) : "") + (dec.sr ? " · " + dec.sr : "");
   if (dec.d === "enviado") return "Enviado à obra" + (dec.envio ? " em " + fmt(dec.envio) : "");
   if (dec.d === "aceito") return "Aceito sem reposição";
+  if (dec.d === "local") return "Compra local" + (dec.real ? " em " + fmt(dec.real) : "");
   if (dec.d === "realizada") return "Reposição realizada" + (dec.real ? " em " + fmt(dec.real) : "") + (dec.sr ? " · " + dec.sr : "");
   return ""; }
 function linhaMatTravada(l, i) {
@@ -742,7 +743,7 @@ function linhaMatTravada(l, i) {
   const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
     h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, m && m.t === "alterado" ? `${m.de} → ${m.para} ${i.un || ""}` : (i.qtd || "") + " " + (i.un || "")].filter(Boolean).join(" · ") + " · " + conf }), blocoSobra(l, i));
   if (s !== "ok") txt.append(dec.d
-    ? h("div", { class: "mat-dec " + dec.d }, h("b", { text: (["aceito", "realizada"].includes(dec.d) ? "✓ Pendência concluída pelo supervisor: " : "Decisão do supervisor: ") + textoDecisao(dec) }),
+    ? h("div", { class: "mat-dec " + dec.d }, h("b", { text: (["aceito", "realizada", "local"].includes(dec.d) ? "✓ Pendência concluída pelo supervisor: " : "Decisão do supervisor: ") + textoDecisao(dec) }),
         dec.obs ? h("span", { text: "Observação: " + dec.obs }) : null,
         h("span", { class: "meta", text: [dec.por, dec.em ? dataHora(dec.em) : ""].filter(Boolean).join(" · ") }))
     : h("div", { class: "mat-dec espera" }, h("b", { text: "Aguardando a decisão do supervisor" })));
