@@ -1169,6 +1169,9 @@ function cartaoLista(o, l) {
   const inpRev = h("input", { type: "file", accept: "application/pdf,.pdf", hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ""; if (f) lerRevisao(o, l, f); } });
   kids.push(h("div", { class: "row" },
     h("label", { class: "btn sec", style: "padding:7px 12px;font-size:13px;cursor:pointer" }, "Anexar nova revisão", inpRev),
+    Object.keys(l.travados || {}).length && !o.enviadoCampo ? h("button", { class: "more", title: "Use se o técnico marcou errado: os itens já enviados voltam a ficar livres no celular", onclick: async e => {
+        if (!confirm("Destravar a conferência desta lista? O técnico volta a poder alterar os itens já enviados.")) return; e.target.disabled = true;
+        try { await api({ acao: "supDestravarLista", uid: l.uid }); toast("Conferência destravada para o técnico"); await carregarCentral(); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Destravar conferência para o técnico") : null,
     !l.enviadaEm ? h("button", { class: "btn", style: "padding:7px 12px;font-size:13px", onclick: async () => { try { await api({ acao: "supSalvarLista", lista: { uid: l.uid, obra: o.id, arquivo: l.arquivo, titulo: l.titulo, tipo: l.tipo, revisao: l.revisao, itens: l.itens, enviar: true } }); toast("Lista enviada ao técnico"); await carregarCentral(); } catch (e) { toast(e.message); } } }, "Enviar ao campo") : null,
     (!l.conferidoEm || !(l.itens || []).length) ? (() => { const bt = h("button", { class: "more", style: "color:var(--bad)" }, "Excluir lista");
       bt.onclick = async () => { if (!bt.classList.contains("arm")) { bt.classList.add("arm"); bt.textContent = "Toque de novo para excluir"; setTimeout(() => { if (bt.isConnected) { bt.classList.remove("arm"); bt.textContent = "Excluir lista"; } }, 4000); return; }

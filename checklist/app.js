@@ -561,8 +561,14 @@ function blocoSobra(l, i) { const x = (l.sobras || {})[i.n]; if (!x) return null
 function linhaRetirada(l, i) { const c = confDe(l, i.n), m = mudDe(l, i.n) || {}, q = numQtd(m.de || i.qtd), rec = !c.s ? 0 : c.s === "ok" ? q : c.s === "parcial" ? numQtd(c.rec) : 0;
   return h("div", { class: "mat-linha", style: "opacity:.85" }, h("span", { class: "mat-box", style: "background:#C9D3DB;border-color:#C9D3DB;cursor:default" }, "–"),
     h("div", { class: "it-txt" }, h("span", {}, etqRev(l, i), h("s", { text: i.desc })), h("span", { class: "meta", text: `${i.n.replace(/^R/, "")}. Cód. ${i.cod || "—"} · era ${m.de || i.qtd} ${i.un || ""}` + (rec ? ` · já chegaram ${fmtQ(rec)}` : "") }), blocoSobra(l, i))); }
+// item já enviado ao supervisor: travado até ele pedir reposição ou enviar à obra (aí o técnico marca quando chegar)
+function matTravado(l, n) {
+  const t = (l.travados || {})[n]; if (!t || pendRev(l).includes(n)) return false;
+  if (t === "ok") return true;
+  const d = ((l.analise || {})[n] || {}).d; return !(d === "reposicao" || d === "enviado"); }
 function marcarMat(l, n, patch) {
   if (l.obra && enviado(obraView(l.obra)) && !pendRev(l).includes(n)) { toast("Verificação concluída: a lista está travada."); return; }
+  if (matTravado(l, n)) { toast("Item já enviado ao supervisor. Só muda depois da decisão dele."); return; }
   P.mat = P.mat || {}; const atual = confDe(l, n);
   (P.mat[l.uid] = P.mat[l.uid] || {})[n] = { ...atual, ...patch, rev: undefined }; salvarP(); render(); agendarSync(); }
 function faltandoDe(l) {
@@ -612,13 +618,15 @@ function telaMateriais(o, listas) {
   if (trav) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: `Verificação concluída em ${dataHora(o.enviadoCampo)}: a lista fica só para leitura` + (pend.length ? `, menos os ${pend.length} item(ns) da revisão.` : ". Em cada item que faltou aparece a decisão do supervisor.") }));
   else if (nRep || nEnv) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: "O supervisor respondeu: " + [nRep ? `${nRep} item(ns) com reposição pedida` : "", nEnv ? `${nEnv} já enviado(s) à obra` : ""].filter(Boolean).join(" e ") + ". Quando chegar, marque ✓." }));
   if (env && !trav && !jaEnviado(l, env)) out.push(h("div", { class: "notice ok", text: `Enviado ao supervisor em ${dataHora(env.em)} com ${env.falta} item(ns) faltando. Pode continuar conferindo: quando o material chegar, marque e envie de novo.` }));
+  const nTrav = vale.filter(i => matTravado(l, i.n)).length, nLib = vale.filter(i => (l.travados || {})[i.n] && (l.travados || {})[i.n] !== "ok" && !matTravado(l, i.n)).length;
+  if (!trav && nTrav) out.push(h("div", { class: "notice", style: "background:#DCEAF5;color:#002B49", text: `🔒 ${nTrav} item(ns) já enviados ao supervisor estão travados.` + (nLib ? ` ${nLib} item(ns) com reposição ou envio do supervisor: marque quando chegar.` : " Os que faltaram destravam quando o supervisor pedir reposição ou enviar à obra.") + (semN ? ` Ainda há ${semN} item(ns) a conferir.` : "") }));
   if (!trav) out.push(h("p", { class: "meta", style: "margin:0", text: "Toque no quadrado quando o item chegar completo. Chegou só uma parte? Toque em “parcial”." }));
   const chaveRev = l.uid + "|" + (l.mudancas || {}).em; if (nMud && UI.matFiltroVisto !== chaveRev) { UI.matFiltroVisto = chaveRev; if (pend.length) UI.matFiltro = "mud"; }
   out.push(h("div", { class: "chips" }, [["todos", "Todos " + vale.length], ...(nMud ? [["mud", "Mudou na revisão " + nMud]] : []), ["sem", "A conferir " + semN], ["falt", "Faltando " + falt], ["ok", "Chegaram " + ok]].map(([k, t]) =>
     h("button", { class: "chip", "aria-pressed": String(UI.matFiltro === k), onclick: () => { UI.matFiltro = k; render(); } }, t))));
   let lista = vale; if (UI.matFiltro === "sem") lista = vale.filter(i => !confDe(l, i.n).s); if (UI.matFiltro === "falt") lista = vale.filter(i => confDe(l, i.n).s !== "ok"); if (UI.matFiltro === "ok") lista = vale.filter(i => confDe(l, i.n).s === "ok");
   if (UI.matFiltro === "mud") lista = (l.itens || []).filter(i => mudDe(l, i.n));
-  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => /^R/.test(i.n) || (mudDe(l, i.n) || {}).t === "retirado" ? linhaRetirada(l, i) : linhaMat(l, i, trav && !pend.includes(i.n))) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
+  const card = h("section", { class: "card", style: "padding:2px 12px" }, lista.length ? lista.map(i => /^R/.test(i.n) || (mudDe(l, i.n) || {}).t === "retirado" ? linhaRetirada(l, i) : linhaMat(l, i, (trav && !pend.includes(i.n)) || matTravado(l, i.n))) : h("p", { class: "meta", style: "text-align:center;padding:14px 0", text: UI.matFiltro === "falt" ? "Nada faltando nesta lista." : "Nenhum item conferido ainda." }));
   out.push(card);
   if (fora) out.push(h("p", { class: "meta", style: "margin:0", text: `${fora} item(ns) fora da conferência: excluído(s) ou a definir pela engenharia.` }));
   if (!trav) out.push(botaoEnvioMat(l, env, falt));
