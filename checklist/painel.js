@@ -65,7 +65,7 @@ async function carregarCentral() {
   try { const r = await api({ acao: "supCarregar" }); const ob = {}, lixo = []; for (const o of r.obras || []) { if (o.situacao === "Excluída") lixo.push(o); else ob[o.id] = o; }
     for (const m of FILA) { const x = ob[m.obra]; if (x) x.checklist = { ...(x.checklist || {}), [m.cod]: m.dados }; }   // o que ainda não chegou à central continua valendo
     D = { obras: ob, lixeira: lixo, itens: r.itens || [], tecnicos: r.tecnicos || [], fonte: "central", em: new Date().toISOString(), planilha: r.planilha || "", eu: r.eu || null, config: r.config || {},
-      usuarios: r.usuarios || [], obrasDiario: r.obrasDiario || [], agendaOk: !!r.agendaOk, supervisores: r.supervisores || [], diario: r.diario || {} }; gravar("supt-dados", D);
+      usuarios: r.usuarios || [], obrasDiario: r.obrasDiario || [], obrasAgenda: r.obrasAgenda || [], agendaOk: !!r.agendaOk, supervisores: r.supervisores || [], diario: r.diario || {} }; gravar("supt-dados", D);
     if (D.eu && D.eu.nome) { NOME = D.eu.nome; gravar("supt-nome", NOME); }
   } catch (e) { if (e.senha) return encerrarSessao(e.message); else if (e.message && e.message !== "erro" && !/fetch/i.test(e.message)) UI.erro = e.message; else UI.erro = "Não foi possível falar com a central. Mostrando os últimos dados carregados."; }
   UI.carregando = false; render(); }
@@ -1306,10 +1306,15 @@ function blocoResponsavel(v) {
       us.map(u => h("option", { value: u.login, selected: u.login === atual || null }, u.nome + " (" + u.login + ")")))); }
 function campoIdObra(o) {
   if (o) return h("label", { class: "f" }, "ID da obra", h("input", { id: "o-id", name: "id", value: o.id, readonly: true }));
-  const dl = h("datalist", { id: "obras-diario" }, (D.obrasDiario || []).filter(x => x.ativa !== false && !D.obras[String(x.id).toUpperCase()]).map(x => h("option", { value: x.id }, x.nome + (x.local ? " · " + x.local : ""))));
-  return h("label", { class: "f" }, "ID da obra (lista do Diário)", h("input", { id: "o-id", name: "id", required: true, list: "obras-diario", placeholder: "Digite ou escolha", autocomplete: "off",
-    oninput: e => { const x = (D.obrasDiario || []).find(z => String(z.id) === e.target.value.trim()); if (!x) return;
-      const n = $("#o-nome"), c = $("#o-cidade"); if (n && !n.value) n.value = x.nome; if (c && !c.value) c.value = x.local; } }), dl); }
+  // preenchimento livre; só avisa se o ID bate com o cadastro da Agenda (ou do Diário) e se já existe no Checklist
+  const aviso = h("div", { class: "id-aviso" });
+  const conferir = v => { v = String(v || "").trim().toUpperCase(); if (!v) { aviso.replaceChildren(); aviso.className = "id-aviso"; return; }
+    const ja = D.obras[v], ag = (D.obrasAgenda || []).find(z => String(z.id).toUpperCase() === v), di = (D.obrasDiario || []).find(z => String(z.id).toUpperCase() === v);
+    if (ja) { aviso.className = "id-aviso bad"; aviso.replaceChildren(`Já existe no Checklist: ${ja.id} · ${ja.nome || ""}. `, h("button", { type: "button", class: "more", onclick: () => { UI.form = null; UI.obra = ja.id; render(); scrollTo(0, 0); } }, "Abrir essa obra")); return; }
+    const x = ag ? { nome: ag.nome, cid: ag.cidade, de: "Agenda Técnica" } : di ? { nome: di.nome, cid: di.local, de: "Diário de Obra" } : null;
+    if (x) { aviso.className = "id-aviso ok"; aviso.textContent = `✓ Mesmo ID do cadastro da ${x.de}: ${x.nome}` + (x.cid ? " · " + x.cid : "") + (ag && ag.ini ? ` · Agenda ${fmt(ag.ini)} a ${fmt(ag.fim)}` : "") + ". Confira se é a mesma obra."; return; }
+    aviso.className = "id-aviso warn"; aviso.textContent = "⚠ Este ID não está no cadastro da Agenda nem do Diário. Confira o número antes de cadastrar."; };
+  return h("label", { class: "f" }, "ID da obra", h("input", { id: "o-id", name: "id", required: true, placeholder: "Ex.: 2301", autocomplete: "off", oninput: e => conferir(e.target.value) }), aviso); }
 /* ---------- acesso ---------- */
 function telaAcesso() {
   const eu = D.eu || {}, gerente = !!eu.gerente, cfg = D.config || {};
