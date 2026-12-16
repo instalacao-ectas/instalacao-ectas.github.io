@@ -744,10 +744,17 @@ async function pdfLiberacao(o, opc) {
         [g.parte ? "Resolve: " + g.parte : "", g.obs].filter(Boolean).join(" · ")]; }), [2, corResp]); }
   const lsPdf = (o.listas || []).filter(l => l.enviadaEm);
   if (lsPdf.length) { titulo("Listas de materiais (conferência do campo)");
-    tabela([["Lista", 70], ["Revisão", 16], ["Itens", 14], ["Conferida", 34], ["Faltando", W - 2 * M - 134]], lsPdf.map(l => { const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), c = l.conferencia || {}, an = l.analise || {};
-      const dv = l.conferidoEm ? vale.filter(i => (c[i.n] || {}).s !== "ok") : [];
-      return [l.titulo || l.arquivo, l.revisao || "", vale.length, l.conferidoEm ? dataHora(l.conferidoEm) + " · " + (l.conferidoPor || "") : "não conferida",
-        dv.length ? dv.map(i => `${i.n} ${i.desc}: faltando (prev. ${i.qtd}, cheg. ${(c[i.n] || {}).s === "parcial" ? (c[i.n] || {}).rec : 0})` + ((an[i.n] || {}).d === "aceito" ? " · aceito" : (an[i.n] || {}).d === "reposicao" ? " · reposição" : "")).join("; ") : "nenhuma"]; })); }
+    const DEC = { reposicao: "Reposição pedida", enviado: "Enviado à obra", aceito: "Aceito sem reposição", realizada: "Reposição realizada" };
+    const corSit = t => /^Chegou/.test(t) ? [30, 123, 74] : /realizada|Aceito/.test(t) ? [0, 115, 168] : /Sem conferir/.test(t) ? [96, 96, 96] : [163, 18, 42];
+    for (const l of lsPdf) { const vale = (l.itens || []).filter(i => i.cor !== "excluido" && i.cor !== "definir"), c = l.conferencia || {}, an = l.analise || {};
+      const nOk = vale.filter(i => (c[i.n] || {}).s === "ok").length;
+      quebra(16); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...NAVY); doc.text((l.titulo || l.arquivo) + (l.revisao ? " · rev. " + l.revisao : ""), M, y);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...CINZA);
+      doc.text(`${vale.length} itens · ${nOk} chegaram · ${vale.length - nOk} faltando` + (l.conferidoEm ? ` · conferida em ${dataHora(l.conferidoEm)} por ${l.conferidoPor || "técnico"}` : " · não conferida"), W - M, y, { align: "right" }); y += 4.5; doc.setTextColor(...TXT);
+      tabela([["Nº", 9], ["Descrição", 80], ["Un", 10], ["Previsto", 15], ["Chegou", 14], ["Falta", 13], ["Situação", W - 2 * M - 141]], vale.map(i => { const x = c[i.n] || {}, d = an[i.n] || {}, prev = numQ(i.qtd);
+        const rec = x.s === "ok" ? prev : x.s === "parcial" ? numQ(x.rec) : 0, falta = Math.max(0, prev - rec);
+        const sit = x.s === "ok" ? "Chegou" + (d.d ? " (" + (DEC[d.d] || d.d).toLowerCase() + ")" : "") : !x.s ? "Sem conferir" : (DEC[d.d] || "Faltou · aguardando supervisor") + (d.d === "reposicao" && d.prev ? " até " + fmt(d.prev) : "") + (d.sr ? " · " + d.sr : "");
+        return [i.n, i.desc + (d.obs && x.s !== "ok" ? " · Obs.: " + d.obs : ""), i.un || "", fmtN(prev), x.s ? fmtN(rec) : "—", x.s ? (falta ? fmtN(falta) : "0") : "—", sit]; }), [6, corSit]); } }
   // fotos das pendências
   const fotos = []; for (const p of pend.filter(p => !p.mat)) for (const f of (p.g.fotos || []).filter(x => String(x).startsWith("d:"))) fotos.push({ id: f.slice(2), leg: p.it.codigo + " · " + p.it.item });
   if (fotos.length && D.fonte === "central") { titulo("Fotos das pendências");
