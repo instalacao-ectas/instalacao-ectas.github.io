@@ -244,6 +244,7 @@ function blocoLixeira() {
 function blocoHistorico(o) {
   const ev = [], add = (em, t, quem, tipo) => { if (em) ev.push({ em: String(em), t, quem: quem || "", tipo: tipo || "" }); };
   add(o.liberadoCampo, "Autorização enviada ao campo" + (o.liberadoComPend ? " com pendência do cliente (" + o.liberadoComPend + ")" : ""), o.liberadoPor, "sup");
+  for (const r of (Array.isArray(o.relatorio) ? o.relatorio : [])) add(r.em, `Relatório do técnico: conferiu ${(r.itens || []).length} pendência(s) concluída(s)`, r.por, "campo");
   for (const [cod, g] of Object.entries(o.checklist || {})) if (g && g.envSup) add(g.envSup, `Problema ${cod} enviado ao supervisor` + (g.rev === "aceito" ? " · aceito" : g.rev === "corrigir" ? " · correção pedida" : ""), g.por, "campo");
   for (const l of (o.listas || [])) { const nm = l.titulo || l.arquivo || "Lista";
     add(l.enviadaEm, `Lista enviada ao campo: ${nm}` + (l.revisao ? " (rev. " + l.revisao + ")" : ""), l.por, "mat");
@@ -296,6 +297,7 @@ function telaObra(o) {
       h("button", { class: "btn sec", onclick: () => { UI.form = o.id; render(); scrollTo(0, 0); } }, "Editar dados da obra"),
       o.dataRealMob ? null : h("button", { class: "btn sec", onclick: () => salvarObra({ id: o.id, dataRealMob: hoje(), situacao: "Mobilizada" }, "Mobilização registrada") }, "Registrar mobilização hoje")),
     o.situacao === "Instalação concluída" ? h("div", { class: "notice ok", text: "✓ Instalação concluída" + (o.concluidaEm ? " em " + dataHora(o.concluidaEm) : "") + (o.concluidaPor ? " · " + o.concluidaPor : "") + ". Todo o histórico da obra continua aqui embaixo." }) : null,
+    blocoRelatorioTec(o),
     blocoAnalise(o),   // análise do checklist do campo vem antes do planejamento
     blocoPlanejamento(o),
     blocoLink(o),
@@ -510,6 +512,14 @@ function revControle(o, it) {   // Aceitar / Corrigir um item durante a análise
       onchange: e => salvarResposta(o, it.codigo, { rev: "corrigir", revObs: e.target.value }) }) : null); }
 function miniFotos(g) { const fotos = (g.fotos || []).filter(f => String(f).startsWith("d:"));
   return fotos.length && D.fonte === "central" ? h("div", { class: "thumbs" }, fotos.map(f => { const ph = h("div", { class: "ph", text: "foto" }); carregarFoto(f.slice(2), ph); return ph; })) : null; }
+// relatório do técnico: ele conferiu no celular as pendências que o supervisor concluiu
+function blocoRelatorioTec(o) {
+  const rel = Array.isArray(o.relatorio) ? o.relatorio : []; if (!rel.length) return null;
+  const u = rel[rel.length - 1], ab = UI.relAberto === o.id;
+  return h("div", { class: "notice ok", style: "display:flex;flex-direction:column;gap:4px" },
+    h("div", { class: "row" }, h("b", { class: "grow", text: `✓ Relatório do técnico: ${u.por || "técnico"} conferiu ${(u.itens || []).length} pendência(s) concluída(s) em ${dataHora(u.em)}` + (rel.length > 1 ? ` · ${rel.length} relatórios` : "") }),
+      h("button", { class: "more", onclick: () => { UI.relAberto = ab ? null : o.id; render(); } }, ab ? "Fechar" : "Ver itens")),
+    ab ? h("div", { style: "display:flex;flex-direction:column;gap:2px" }, ...rel.slice().reverse().flatMap(r => [h("b", { style: "margin-top:4px", text: dataHora(r.em) + " · " + (r.por || "") }), ...(r.itens || []).map(x => h("span", { text: "✓ " + (x.t || x.k) }))])) : null); }
 function blocoAnalise(o) {
   const st = statusCampo(o); if (st.k === "bloq") return null;
   const q = campoResumo(o), naos = camposDoCampo().filter(i => ["Pendente", "Em andamento"].includes(reg(o, i.codigo).status));

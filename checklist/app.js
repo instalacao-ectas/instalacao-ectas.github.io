@@ -348,6 +348,7 @@ function telaObra(id) {
   const kids = [];
   if (ag.fim) kids.push(h("div", { class: "notice" + (hj >= ag.fim && !enviado(o) ? " erro" : ""), text: hj >= ag.fim && !enviado(o)
     ? `Último dia na obra pela Agenda (${fmt(ag.fim)}). Faça a verificação final antes de sair.` : `Equipe na obra pela Agenda: ${fmt(ag.ini)} a ${fmt(ag.fim)}.` }));
+  kids.push(...blocoRelatorio(o));
   if (listas.length) kids.push(h("div", { class: "chips abas", role: "tablist" },
     [["verif", "Verificação final" + (enviado(o) ? " ✓" : "")], ["mat", "Lista de material", listas.reduce((t, l) => t + itensConferir(l).filter(i => confDe(l, i.n).s !== "ok").length, 0)]].map(([k, t, n]) =>
       h("button", { class: "chip", role: "tab", "aria-selected": String(UI.abaObra === k), "aria-pressed": String(UI.abaObra === k), onclick: () => { UI.abaObra = k; if (k === "mat") UI.matLista = null; try { sessionStorage.setItem("ckt-aba-" + o.id, k); } catch (e) { } render(); scrollTo(0, 0); } }, t, n ? h("span", { class: "chip-num", text: n }) : null))));
@@ -359,6 +360,33 @@ function telaObra(id) {
   kids.push(...telaVerificacao(o));
   $("#main").replaceChildren(...kids); }
 
+/* ---------- pendências concluídas pelo supervisor: o técnico confere e envia o relatório (aviso no painel) ---------- */
+const dm = t => t ? new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "";
+function concluidasSup(o) {
+  const out = [];
+  for (const it of itensCampo(o)) { const g = reg(o, it.codigo), r = g.resol;
+    if (r && r.s === "aceita") out.push({ k: "v|" + it.codigo, t: `${it.item}: pendência concluída${r.valPor ? " por " + r.valPor : ""} em ${dm(r.valEm)}` + (r.obs ? ` (${r.obs})` : ""), onde: "Verificação final" }); }
+  for (const l of (o.listas || []).filter(x => x.enviadaEm)) { const an = l.analise || {};
+    for (const i of itensConferir(l)) { const d = an[i.n] || {}; if (!["aceito", "realizada"].includes(d.d) || confDe(l, i.n).s === "ok") continue;
+      out.push({ k: "m|" + l.uid + "|" + i.n + "|" + d.d, t: `${i.desc}: ${d.d === "aceito" ? "aceito sem reposição" : "reposição realizada"}${d.por ? " por " + d.por : ""} em ${dm(d.em)}` + (d.obs ? ` (${d.obs})` : ""), onde: nomeLista(l) }); } }
+  return out; }
+const relatorios = o => Array.isArray(o.relatorio) ? o.relatorio : [];
+function blocoRelatorio(o) {
+  const todas = concluidasSup(o); if (!todas.length) return [];
+  const vistas = new Set(relatorios(o).flatMap(r => (r.itens || []).map(x => x.k))), novas = todas.filter(x => !vistas.has(x.k)), ult = relatorios(o).slice(-1)[0];
+  if (!novas.length) return [h("div", { class: "notice ok", text: `✓ Relatório das pendências concluídas enviado ao supervisor${ult ? " em " + dataHora(ult.em) : ""}.` })];
+  const grupos = {}; novas.forEach(x => (grupos[x.onde] = grupos[x.onde] || []).push(x));
+  const bt = h("button", { class: "btn wa", style: "min-height:50px" }, "Enviar relatório ao supervisor");
+  bt.onclick = async () => { bt.disabled = true; bt.textContent = "Enviando…";
+    try { await api({ acao: "relatorioPendencias", obra: o.id, itens: novas.map(x => ({ k: x.k, t: x.onde + " · " + x.t })) });
+      const ob = E.obras[o.id]; if (ob) { ob.relatorio = [...relatorios(ob), { em: new Date().toISOString(), por: C.autor || "", itens: novas.map(x => ({ k: x.k })) }]; salvarE(); }
+      toast("Relatório enviado ao supervisor."); render(); }
+    catch (e) { toast(e.message && !/fetch/i.test(e.message) ? e.message : "Sem conexão. Tente de novo quando tiver sinal."); bt.disabled = false; bt.textContent = "Enviar relatório ao supervisor"; } };
+  return [h("section", { class: "card", style: "display:flex;flex-direction:column;gap:8px;border:2px solid var(--ok)" },
+    h("b", { style: "font-size:16px", text: `✓ Pendências concluídas pelo supervisor · ${novas.length}` }),
+    h("span", { class: "meta", text: "Confira o que o supervisor concluiu (aparece também ao lado de cada item) e envie o relatório." }),
+    ...Object.entries(grupos).map(([onde, xs]) => h("div", { class: "rel-grupo" }, h("div", { class: "f-lbl", text: onde }), ...xs.map(x => h("div", { class: "rel-it", text: "✓ " + x.t })))),
+    bt)]; }
 function telaVerificacao(o) {
   const its = itensCampo(o), cats = [...new Set(its.map(i => i.categoria))], r = resumoCampo(o), est = etapaEnvio(o), corr = emCorrecao(o);
   const out = [];
@@ -498,6 +526,7 @@ function linhaItem(o, it, num) {
       marcadoRev(r) && (o.analise === "Devolvido" || enviado(o)) ? h("div", { class: "ck-recado" }, h("span", { class: "pill " + (r.rev === "corrigir" ? "p-bad" : "p-ok"), text: r.rev === "corrigir" ? "Corrigir" : "Corrigido" }), r.revObs ? " Supervisor: " + r.revObs : "") : null,
       sug && !v ? h("div", { class: "meta", style: "color:var(--azul);font-weight:600", text: "Sugestão: N/A · " + sug }) : null,
       v === "nao" ? pillSup(r) : null,
+      r.resol && r.resol.s === "aceita" ? h("div", { class: "sup-st sup-ok", text: `✓ Pendência concluída pelo supervisor em ${dm(r.resol.valEm)}` + (r.resol.obs ? ": " + r.resol.obs : "") }) : null,
       v === "nao" && !UI.abertos.has(key) ? h("button", { class: "more", onclick: () => { UI.abertos.add(key); render(); } }, "Problema: " + [r.parte || "quem resolve?", r.prev ? "prazo " + fmt(r.prev) : "", (r.fotos || []).length ? r.fotos.length + " foto(s)" : "sem foto"].filter(Boolean).join(" · ") + " ›") : null),
     h("button", { class: "it-b it-ok", disabled: so || null, "aria-pressed": String(v === "sim"), "aria-label": "Conforme", onclick: () => marcar("sim") }, "✓"),
     h("button", { class: "it-b it-na", disabled: so || null, "aria-pressed": String(v === "na"), "aria-label": "Não se aplica", onclick: () => marcar("na") }, "N/A"),
@@ -670,7 +699,7 @@ function linhaMatTravada(l, i) {
   const txt = h("div", { class: "it-txt" }, h("span", { style: s === "ok" ? "color:var(--muted)" : "" }, etq, i.desc),
     h("span", { class: "meta", text: [i.n + ". Cód. " + (i.cod || "—"), i.fab, m && m.t === "alterado" ? `${m.de} → ${m.para} ${i.un || ""}` : (i.qtd || "") + " " + (i.un || "")].filter(Boolean).join(" · ") + " · " + conf }), blocoSobra(l, i));
   if (s !== "ok") txt.append(dec.d
-    ? h("div", { class: "mat-dec " + dec.d }, h("b", { text: "Decisão do supervisor: " + textoDecisao(dec) }),
+    ? h("div", { class: "mat-dec " + dec.d }, h("b", { text: (["aceito", "realizada"].includes(dec.d) ? "✓ Pendência concluída pelo supervisor: " : "Decisão do supervisor: ") + textoDecisao(dec) }),
         dec.obs ? h("span", { text: "Observação: " + dec.obs }) : null,
         h("span", { class: "meta", text: [dec.por, dec.em ? dataHora(dec.em) : ""].filter(Boolean).join(" · ") }))
     : h("div", { class: "mat-dec espera" }, h("b", { text: "Aguardando a decisão do supervisor" })));
