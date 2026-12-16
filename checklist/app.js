@@ -883,3 +883,17 @@ if (window.ResizeObserver) new ResizeObserver(medirTopo).observe($("#topo")); ad
 
 UI.rota = lerHash(); render(); processarLink();
 if (!CENTRAL.url) setSync("Salvo neste celular. Envie o PDF ou o Excel ao supervisor."); else sincronizar();
+
+/* ---------- atualização automática: quando sai versão nova, a página recarrega sozinha (os dados ficam salvos) ---------- */
+const VERSAO_JS = ((document.querySelector('script[src*="app.js?v="]') || {}).src || "").replace(/.*[?&]v=(\d+).*/, "$1");
+async function checarVersao() {
+  try {
+    const t = await (await fetch(location.href.split("#")[0].split("?")[0] + "?cb=" + Date.now(), { cache: "no-store" })).text();
+    const v = (t.match(/app\.js\?v=(\d+)/) || [])[1];
+    if (!v || !VERSAO_JS || v === VERSAO_JS) return;
+    const ae = document.activeElement; if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;   // não atrapalha quem está digitando
+    if (sessionStorage.getItem("ck-recarregou") === v) return; sessionStorage.setItem("ck-recarregou", v);
+    location.reload();
+  } catch (e) { } }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checarVersao(); });
+setInterval(checarVersao, 5 * 60000); setTimeout(checarVersao, 5000);
