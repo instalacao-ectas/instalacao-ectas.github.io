@@ -1286,7 +1286,7 @@ function pendenciasMateriais() { const out = [];
   for (const o of obras()) { if (encerrada(o)) continue;
     for (const l of (o.listas || [])) { if (!l.conferidoEm) continue; const conf = l.conferencia || {}, an = l.analise || {};
       for (const i of (l.itens || [])) { if (i.cor === "excluido" || i.cor === "definir" || (l.revPend || []).includes(i.n)) continue; const c = conf[i.n] || {}; if (c.s === "ok") continue; const d = an[i.n] || {}; if (d.d === "aceito" || d.d === "local") continue;
-        const g = { status: "Pendente", parte: "ECTAS", prev: d.prev || "", obs: `Material faltando: previsto ${i.qtd} ${i.un || ""}` + (c.s === "parcial" ? `, chegaram ${c.rec}` : c.s === "zero" ? ", não veio" : ", sem conferir") + (d.d === "reposicao" ? " · reposição pedida" : " · aguardando decisão") + (c.obs ? " · " + c.obs : ""), fotos: [] };
+        const g = { status: "Pendente", parte: "ECTAS", prev: d.prev || "", obs: `Material faltando: previsto ${i.qtd} ${i.un || ""}` + (c.s === "parcial" ? `, chegaram ${c.rec}` : c.s === "zero" ? ", não veio" : ", sem conferir") + (d.d === "reposicao" ? " · reposição pedida" : d.d === "enviado" ? " · enviado à obra" : d.d === "realizada" ? " · reposição realizada" : " · aguardando decisão") + (c.obs ? " · " + c.obs : ""), fotos: [] };
         out.push({ o, it: { codigo: (l.tipo || "MAT") + "-" + i.n, item: i.desc, categoria: "Materiais · " + (l.titulo || l.arquivo) }, g, venc: !!(g.prev && g.prev < hoje()), mat: true }); } } }
   return out; }
 /* ---------- técnicos: usuários do Diário de Obra ---------- */

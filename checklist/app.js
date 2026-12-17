@@ -259,7 +259,9 @@ function telaBloqueada(tecnico) {
     h("p", { text: tecnico ? `Ela foi liberada para ${tecnico}. Se a obra deveria ser sua, peça ao supervisor para trocar o técnico responsável.` : "Peça ao supervisor para liberar a obra para você." }))); }
 
 // Ao entrar, se o técnico tem uma só obra liberada, o checklist dela abre direto.
-function obrasAtivas() { return idsObras().map(obraView).filter(o => o && !["Instalação concluída", "Cancelada"].includes(o.situacao)); }
+// obra concluída continua no celular por 15 dias, para o técnico enviar o relatório e ver a mensagem final
+const visivelTec = o => o && o.situacao !== "Cancelada" && (o.situacao !== "Instalação concluída" || (o.concluidaEm && Date.now() - new Date(o.concluidaEm).getTime() < 15 * 864e5));
+function obrasAtivas() { return idsObras().map(obraView).filter(visivelTec); }
 function abrirObraUnica() {
   if (!UI.abrirUnica || !C.token || UI.rota.v !== "lista") return;
   const at = obrasAtivas(); if (!at.length) return;
@@ -275,7 +277,7 @@ function telaLista() {
 function desenharLista() {
   const box = $("#lista"); if (!box) return;
   const q = UI.busca.trim().toLowerCase();
-  const todas = idsObras().map(obraView).filter(o => o && !["Instalação concluída", "Cancelada"].includes(o.situacao));
+  const todas = idsObras().map(obraView).filter(visivelTec);
   if (!todas.length) { box.replaceChildren(h("div", { class: "vazio" }, h("h2", { text: "Nenhuma obra para conferir" }),
     h("p", { text: CENTRAL.url ? (E.ultimaSync ? "Nenhuma obra liberada para você no momento. Quando o supervisor vincular uma obra a você, ela aparece aqui." : "Conecte-se à internet para receber as obras cadastradas pelo supervisor.")
       : "As obras são cadastradas pelo supervisor. Toque no link da obra que ele enviar pelo WhatsApp e ela aparece aqui." }))); return; }
@@ -721,12 +723,12 @@ function linhaMat(l, i, trav) {
       m && m.t === "alterado" ? h("b", { text: `${m.de} → ${m.para} ${i.un || ""}` }) : (i.qtd || "") + " " + (i.un || "") + (i.orig ? " (calc. " + i.orig + ")" : ""),
       c.rev ? ` · já chegaram ${fmtQ(rec)}, faltam ${fmtQ(prev - rec)} — confirme` : ""),
     sitTxt ? h("span", {}, h("span", { class: "mat-sit " + dec.d, text: sitTxt })) : null, blocoSobra(l, i));
-  if (aberto) txt.append(h("div", { class: "mat-parc" }, h("span", { class: "grow", text: "Chegaram" }),
+  const parcEl = !aberto ? null : (h("div", { class: "mat-parc" }, h("span", { class: "grow", text: "Chegaram" }),
     h("button", { class: "it-b", onclick: () => marcarMat(l, i.n, { s: "parcial", rec: String(Math.max(0, rec - 1)) }) }, "−"),
     h("input", { type: "number", inputmode: "decimal", value: fmtQ(rec).replace(",", "."), style: "width:70px;text-align:center", onchange: e => { const r = numQtd(e.target.value); if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }),
     h("span", { class: "meta", text: "de " + i.qtd }),
     h("button", { class: "it-b", onclick: () => { const r = rec + 1; if (r >= prev) { UI.abertos.delete(chave); marcarMat(l, i.n, { s: "ok", rec: "" }); } else marcarMat(l, i.n, { s: "parcial", rec: String(r) }); } }, "+")));
-  return h("div", { class: "mat-linha com-qtd" + (s === "zero" ? " mat-l-zero" : "") }, box, qtdEl(i, m), txt, h("div", { class: "mat-acoes" }, parc, zero)); }
+  return h("div", { class: "mat-linha com-qtd" + (s === "zero" ? " mat-l-zero" : "") }, box, qtdEl(i, m), txt, h("div", { class: "mat-acoes" }, parc, zero), parcEl); }
 // depois da conclusão: a lista fica só para leitura e cada item que faltou mostra a decisão do supervisor
 function textoDecisao(dec) {
   if (dec.d === "reposicao") return "Reposição pedida" + (dec.prev ? " · entrega até " + fmt(dec.prev) : "") + (dec.sr ? " · " + dec.sr : "");
